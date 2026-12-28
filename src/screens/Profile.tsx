@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { KeyboardScroll } from '../KeyboardScroll';
 import { api, type Activity, type Profile } from '../api';
 import { dateTime } from '../dates';
 import { confirm, copy, notify } from '../platform';
@@ -13,7 +14,7 @@ export function ProfileScreen({
   return (
     <Screen>
       <Header title="Perfil" onBack={nav.back} />
-      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <KeyboardScroll contentContainerStyle={s.content}>
         <Card>
           <ProfileForm
             initial={profile}
@@ -50,7 +51,7 @@ export function ProfileScreen({
             if (await confirm('¿Cerrar sesión?', 'Para volver a entrar necesitas tu código personal. Cópialo antes.', 'Cerrar sesión')) onLogout();
           }}
         />
-      </ScrollView>
+      </KeyboardScroll>
     </Screen>
   );
 }

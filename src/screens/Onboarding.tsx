@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { KeyboardScroll } from '../KeyboardScroll';
 import { api, isConfigured, type Profile } from '../api';
 import { Button, C, Card, ErrorText, Field, Screen, s } from '../ui';
 import { ProfileForm } from './ProfileForm';
@@ -24,7 +25,7 @@ export function Onboarding({ onDone }: { onDone: (p: Profile) => void }) {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={[s.content, { paddingTop: 56 }]} keyboardShouldPersistTaps="handled">
+      <KeyboardScroll contentContainerStyle={[s.content, { paddingTop: 56 }]}>
         <Text style={{ fontSize: 44 }}>🏁</Text>
         <Text style={[s.h1, { fontSize: 32, marginTop: 8 }]}>Reto Fitness</Text>
         <Text style={[s.body, { color: C.dim, marginTop: 6, marginBottom: 24 }]}>
@@ -62,7 +63,7 @@ export function Onboarding({ onDone }: { onDone: (p: Profile) => void }) {
             <Button title="Crear perfil nuevo" kind="ghost" onPress={() => setMode('new')} />
           </Card>
         )}
-      </ScrollView>
+      </KeyboardScroll>
     </Screen>
   );
 }

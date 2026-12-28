@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Text } from 'react-native';
+import { KeyboardScroll } from '../KeyboardScroll';
 import { api, type Metric, type Profile } from '../api';
 import { addDays, range, ymd } from '../dates';
 import { Button, Card, Chips, ErrorText, Field, Header, Label, METRICS, Screen, s } from '../ui';
@@ -47,7 +48,7 @@ export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }
   return (
     <Screen>
       <Header title="Nuevo reto" onBack={nav.back} />
-      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <KeyboardScroll contentContainerStyle={s.content}>
         <Card>
           <Field label="Nombre del reto" value={name} onChangeText={setName} placeholder="Ej. Reto de enero" maxLength={60} />
           <Label>¿Qué se mide?</Label>
@@ -85,7 +86,7 @@ export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }
           <ErrorText>{error}</ErrorText>
           <Button title="Crear y compartir código" onPress={create} loading={busy} />
         </Card>
-      </ScrollView>
+      </KeyboardScroll>
     </Screen>
   );
 }
@@ -110,7 +111,7 @@ export function JoinChallenge({ profile, nav }: { profile: Profile; nav: Nav }) 
   return (
     <Screen>
       <Header title="Unirme a un reto" onBack={nav.back} />
-      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <KeyboardScroll contentContainerStyle={s.content}>
         <Card>
           <Field
             label="Código del reto"
@@ -125,7 +126,7 @@ export function JoinChallenge({ profile, nav }: { profile: Profile; nav: Nav }) 
           <ErrorText>{error}</ErrorText>
           <Button title="Unirme" onPress={join} loading={busy} disabled={code.length !== 6} />
         </Card>
-      </ScrollView>
+      </KeyboardScroll>
     </Screen>
   );
 }
