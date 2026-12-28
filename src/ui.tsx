@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -12,6 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import type { Metric } from './api';
+import { useScrollToInput } from './KeyboardScroll';
 
 export const C = {
   bg: '#0E1116',
@@ -91,11 +92,22 @@ export function Button({
   );
 }
 
-export function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
+export function Field({ label, hint, onFocus, ...props }: TextInputProps & { label: string; hint?: string }) {
+  const box = useRef<React.ComponentRef<typeof View>>(null);
+  const scrollToInput = useScrollToInput();
   return (
-    <View style={{ marginBottom: 14 }}>
+    // Se mide todo el bloque (etiqueta + campo + ayuda) para que quede completo arriba del teclado
+    <View ref={box} style={{ marginBottom: 14 }} collapsable={false}>
       <Text style={s.label}>{label}</Text>
-      <TextInput placeholderTextColor={C.dim} style={s.input} {...props} />
+      <TextInput
+        placeholderTextColor={C.dim}
+        style={s.input}
+        {...props}
+        onFocus={(e) => {
+          scrollToInput(box.current);
+          onFocus?.(e);
+        }}
+      />
       {hint ? <Text style={s.hint}>{hint}</Text> : null}
     </View>
   );
