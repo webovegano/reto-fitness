@@ -1,0 +1,166 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { api, type Challenge, type Profile } from '../api';
+import { ago, challengeStatus, range } from '../dates';
+import { healthSupported, openHealthSettings, syncHealth } from '../health';
+import { isIOSWeb, isStandaloneWeb } from '../platform';
+import { storage } from '../storage';
+import { Button, C, Card, ErrorText, Header, Loading, METRICS, Screen, s } from '../ui';
+import type { Nav } from '../nav';
+
+const AUTO_SYNC_MS = 15 * 60 * 1000;
+
+export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: Nav; reloadProfile: () => Promise<void> }) {
+  const [list, setList] = useState<Challenge[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [sync, setSync] = useState<{ busy: boolean; msg: string | null; err: string | null }>({ busy: false, msg: null, err: null });
+  const didAuto = useRef(false);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setList(await api.myChallenges(profile.token));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [profile.token]);
+
+  const runSync = useCallback(async () => {
+    setSync({ busy: true, msg: null, err: null });
+    try {
+      const r = await syncHealth(profile.token);
+      await storage.setLastSync(Date.now());
+      setSync({
+        busy: false,
+        err: null,
+        msg: r.found === 0
+          ? 'No encontré entrenos de los últimos 30 días en Health Connect.'
+          : `${r.found} entrenos revisados · ${r.inserted} nuevos`,
+      });
+      await reloadProfile();
+    } catch (e) {
+      setSync({ busy: false, msg: null, err: (e as Error).message });
+    }
+  }, [profile.token, reloadProfile]);
+
+  useEffect(() => {
+    load();
+    if (healthSupported && !didAuto.current) {
+      didAuto.current = true;
+      storage.getLastSync().then((t) => {
+        if (Date.now() - t > AUTO_SYNC_MS) runSync();
+      });
+    }
+  }, [load, runSync]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    await Promise.all([load(), reloadProfile()]);
+    setRefreshing(false);
+  };
+
+  return (
+    <Screen>
+      <Header
+        title={`Hola, ${profile.name.split(' ')[0]}`}
+        right={
+          <Pressable onPress={() => nav.push({ name: 'profile' })} hitSlop={10} style={avatar}>
+            <Text style={{ color: C.accentText, fontWeight: '800' }}>{profile.name.slice(0, 1).toUpperCase()}</Text>
+          </Pressable>
+        }
+      />
+      <ScrollView
+        contentContainerStyle={s.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.accent} />}
+      >
+        {isIOSWeb() && !isStandaloneWeb() ? (
+          <Card style={{ borderColor: C.accent }}>
+            <Text style={s.body}>
+              📲 Instálala como app: toca <Text style={{ fontWeight: '800' }}>Compartir</Text> en Safari →{' '}
+              <Text style={{ fontWeight: '800' }}>Agregar a inicio</Text>.
+            </Text>
+          </Card>
+        ) : null}
+
+        <Card>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={s.h2}>{healthSupported ? '⌚ Garmin → Health Connect' : '⌚ Tus entrenos'}</Text>
+          </View>
+          <Text style={s.dim}>
+            Última sincronización: {ago(profile.last_sync_at)} · {profile.activity_count} entrenos guardados
+          </Text>
+          {healthSupported ? (
+            <>
+              {sync.msg ? <Text style={[s.dim, { color: C.accent, marginTop: 8 }]}>{sync.msg}</Text> : null}
+              <ErrorText>{sync.err}</ErrorText>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                <Button title="Sincronizar" onPress={runSync} loading={sync.busy} style={{ flex: 1 }} />
+                <Button title="Permisos" kind="ghost" onPress={openHealthSettings} />
+              </View>
+              <Text style={[s.hint, { marginTop: 10 }]}>
+                Se sincroniza solo al abrir la app. En Garmin Connect activa: Configuración → Health Connect.
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={[s.dim, { marginTop: 6 }]}>En iPhone tus entrenos llegan con el Atajo de la app Salud.</Text>
+              <Button
+                title={profile.last_sync_at ? 'Ver Atajo de iPhone' : 'Configurar Atajo de iPhone'}
+                kind={profile.last_sync_at ? 'ghost' : 'primary'}
+                onPress={() => nav.push({ name: 'shortcut' })}
+                style={{ marginTop: 12 }}
+              />
+            </>
+          )}
+          <Pressable onPress={() => nav.push({ name: 'activities' })} style={{ marginTop: 12 }}>
+            <Text style={{ color: C.accent, fontWeight: '700' }}>Ver mis entrenos ›</Text>
+          </Pressable>
+        </Card>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, marginBottom: 10 }}>
+          <Text style={[s.h2, { marginBottom: 0 }]}>Mis retos</Text>
+        </View>
+
+        <ErrorText>{error}</ErrorText>
+        {list === null && !error ? <Loading /> : null}
+        {list?.length === 0 ? (
+          <Card>
+            <Text style={s.body}>Todavía no estás en ningún reto. Crea uno y comparte el código, o únete con el código de alguien.</Text>
+          </Card>
+        ) : null}
+        {list?.map((c) => {
+          const st = challengeStatus(c.starts_on, c.ends_on);
+          const m = METRICS[c.metric];
+          return (
+            <Pressable key={c.id} onPress={() => nav.push({ name: 'challenge', code: c.code })}>
+              <Card style={st.kind === 'done' ? { opacity: 0.65 } : undefined}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <Text style={{ fontSize: 30 }}>{m.icon}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.body, { fontWeight: '800', fontSize: 17 }]} numberOfLines={1}>{c.name}</Text>
+                    <Text style={s.dim}>{m.short} · {range(c.starts_on, c.ends_on)} · {c.members} 👥</Text>
+                  </View>
+                  <Text style={[pill, st.kind === 'live' && { backgroundColor: C.accent, color: C.accentText }]}>{st.text}</Text>
+                </View>
+              </Card>
+            </Pressable>
+          );
+        })}
+
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+          <Button title="＋ Crear reto" onPress={() => nav.push({ name: 'create' })} style={{ flex: 1 }} />
+          <Button title="Unirme" kind="ghost" onPress={() => nav.push({ name: 'join' })} style={{ flex: 1 }} />
+        </View>
+      </ScrollView>
+    </Screen>
+  );
+}
+
+const avatar = {
+  width: 36, height: 36, borderRadius: 18, backgroundColor: C.accent, alignItems: 'center' as const, justifyContent: 'center' as const,
+};
+const pill = {
+  color: C.text, backgroundColor: C.card2, fontSize: 12, fontWeight: '700' as const,
+  paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, overflow: 'hidden' as const,
+};
