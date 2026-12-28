@@ -13,3 +13,18 @@ export async function syncHealth(_token: string, _days = 30): Promise<SyncResult
 }
 
 export function openHealthSettings() {}
+
+export interface ConnectionStatus {
+  available: boolean; // Health Connect instalado y al día
+  needsUpdate: boolean;
+  permission: boolean; // Reto Fitness puede leer entrenos y ritmo cardíaco
+  garmin: { last: string } | null; // último dato que Garmin Connect escribió en Health Connect
+  origins: { pkg: string; name: string; last: string }[]; // apps que sí están escribiendo datos
+}
+
+export async function checkConnection(_days = 14): Promise<ConnectionStatus | null> {
+  return null;
+}
+export async function requestHealthPermission() {}
+export async function openGarminConnect() {}
+export async function openHealthConnectStore() {}

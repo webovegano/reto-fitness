@@ -12,7 +12,10 @@ import {
   requestPermission,
 } from 'react-native-health-connect';
 import type { Permission } from 'react-native-health-connect';
+import { Linking } from 'react-native';
+import * as IntentLauncher from 'expo-intent-launcher';
 import { api, type IngestActivity } from './api';
+import type { ConnectionStatus } from './health';
 
 export const healthSupported = true;
 
@@ -152,4 +155,73 @@ export async function syncHealth(token: string, days = 30): Promise<SyncResult> 
 
 export function openHealthSettings() {
   openHealthConnectSettings();
+}
+
+export const GARMIN_PACKAGE = 'com.garmin.android.apps.connectmobile';
+
+const ORIGIN_NAMES: Record<string, string> = {
+  [GARMIN_PACKAGE]: 'Garmin Connect',
+  'com.sec.android.app.shealth': 'Samsung Health',
+  'com.google.android.apps.fitness': 'Google Fit',
+  'com.google.android.apps.healthdata': 'Health Connect',
+  'com.strava': 'Strava',
+};
+const nameOf = (pkg: string) => ORIGIN_NAMES[pkg] ?? pkg;
+
+// Revisa paso a paso: ¿hay Health Connect? ¿tenemos permiso? ¿Garmin Connect está escribiendo datos?
+// Health Connect no deja preguntar qué apps tienen permiso de escritura, así que se revisa si
+// existen datos recientes (ritmo cardíaco o entrenos) cuyo origen sea Garmin Connect.
+export async function checkConnection(days = 14): Promise<ConnectionStatus> {
+  const status = await getSdkStatus();
+  if (status !== SdkAvailabilityStatus.SDK_AVAILABLE) {
+    return { available: false, needsUpdate: status === SdkAvailabilityStatus.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED, permission: false, garmin: null, origins: [] };
+  }
+  await initialize();
+  const granted = await getGrantedPermissions();
+  const has = (t: string) => granted.some((g) => 'recordType' in g && g.recordType === t && g.accessType === 'read');
+  const permission = has('ExerciseSession') && has('HeartRate');
+  if (!permission) return { available: true, needsUpdate: false, permission: false, garmin: null, origins: [] };
+
+  const end = new Date();
+  const start = new Date(end.getTime() - days * 86400000);
+  const timeRangeFilter = { operator: 'between' as const, startTime: start.toISOString(), endTime: end.toISOString() };
+  const latest: Record<string, string> = {};
+  const note = (origin: string | undefined, iso: string) => {
+    if (!origin) return;
+    if (!latest[origin] || iso > latest[origin]) latest[origin] = iso;
+  };
+  try {
+    const ex = await readRecords('ExerciseSession', { timeRangeFilter, ascendingOrder: false, pageSize: 50 });
+    ex.records.forEach((r) => note(r.metadata?.dataOrigin, r.endTime));
+  } catch {}
+  try {
+    const hr = await readRecords('HeartRate', { timeRangeFilter, ascendingOrder: false, pageSize: 200 });
+    hr.records.forEach((r) => note(r.metadata?.dataOrigin, r.endTime));
+  } catch {}
+
+  const origins = Object.entries(latest)
+    .map(([pkg, last]) => ({ pkg, name: nameOf(pkg), last }))
+    .sort((a, b) => (a.last < b.last ? 1 : -1));
+  const g = origins.find((o) => o.pkg === GARMIN_PACKAGE);
+  return { available: true, needsUpdate: false, permission: true, garmin: g ? { last: g.last } : null, origins };
+}
+
+export async function requestHealthPermission() {
+  await initialize();
+  await requestPermission(PERMISSIONS);
+}
+
+export async function openGarminConnect() {
+  try {
+    IntentLauncher.openApplication(GARMIN_PACKAGE);
+  } catch {
+    // No está instalada: abre su página en Play Store
+    await Linking.openURL(`market://details?id=${GARMIN_PACKAGE}`).catch(() =>
+      Linking.openURL(`https://play.google.com/store/apps/details?id=${GARMIN_PACKAGE}`),
+    );
+  }
+}
+
+export async function openHealthConnectStore() {
+  await Linking.openURL('market://details?id=com.google.android.apps.healthdata').catch(() => {});
 }

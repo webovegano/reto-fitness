@@ -5,7 +5,8 @@ export type Route =
   | { name: 'join' }
   | { name: 'profile' }
   | { name: 'activities' }
-  | { name: 'shortcut' };
+  | { name: 'shortcut' }
+  | { name: 'connection' };
 
 export interface Nav {
   push: (r: Route) => void;
