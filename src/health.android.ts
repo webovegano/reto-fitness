@@ -1,0 +1,155 @@
+// Android: lee entrenos de Health Connect (Garmin Connect los escribe ahí)
+// y los manda al servidor. Metro escoge este archivo en Android en lugar de health.ts.
+import {
+  ExerciseType,
+  SdkAvailabilityStatus,
+  aggregateRecord,
+  getGrantedPermissions,
+  getSdkStatus,
+  initialize,
+  openHealthConnectSettings,
+  readRecords,
+  requestPermission,
+} from 'react-native-health-connect';
+import type { Permission } from 'react-native-health-connect';
+import { api, type IngestActivity } from './api';
+
+export const healthSupported = true;
+
+export interface SyncResult {
+  found: number;
+  inserted: number;
+  updated: number;
+}
+
+const PERMISSIONS: Permission[] = [
+  { accessType: 'read', recordType: 'ExerciseSession' },
+  { accessType: 'read', recordType: 'HeartRate' },
+  { accessType: 'read', recordType: 'Distance' },
+  { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
+  { accessType: 'read', recordType: 'TotalCaloriesBurned' },
+];
+
+const RUN_TYPES: number[] = [ExerciseType.RUNNING, ExerciseType.RUNNING_TREADMILL];
+const BIKE_TYPES: number[] = [ExerciseType.BIKING, ExerciseType.BIKING_STATIONARY];
+
+function sportOf(exerciseType: number): 'run' | 'bike' | 'other' {
+  if (RUN_TYPES.includes(exerciseType)) return 'run';
+  if (BIKE_TYPES.includes(exerciseType)) return 'bike';
+  return 'other';
+}
+
+// Máximo ~600 muestras por entreno para que el envío sea ligero.
+function downsample(values: number[], max = 600): number[] {
+  if (values.length <= max) return values;
+  const step = values.length / max;
+  const out: number[] = [];
+  for (let i = 0; i < max; i++) out.push(values[Math.floor(i * step)]);
+  return out;
+}
+
+async function ensureReady() {
+  const status = await getSdkStatus();
+  if (status !== SdkAvailabilityStatus.SDK_AVAILABLE) {
+    throw new Error(
+      'Health Connect no está disponible. Instálalo o actualízalo desde Play Store y vuelve a intentar.',
+    );
+  }
+  const ok = await initialize();
+  if (!ok) throw new Error('No se pudo iniciar Health Connect.');
+
+  const granted = await getGrantedPermissions();
+  const has = (t: string) => granted.some((g) => 'recordType' in g && g.recordType === t && g.accessType === 'read');
+  if (!PERMISSIONS.every((p) => has(p.recordType))) {
+    const after = await requestPermission(PERMISSIONS);
+    const hasAfter = (t: string) =>
+      after.some((g) => 'recordType' in g && g.recordType === t && g.accessType === 'read');
+    if (!hasAfter('ExerciseSession')) {
+      throw new Error('Sin permiso para leer entrenamientos. Dale acceso en Health Connect.');
+    }
+  }
+}
+
+export async function syncHealth(token: string, days = 30): Promise<SyncResult> {
+  await ensureReady();
+
+  const end = new Date();
+  const start = new Date(end.getTime() - days * 86400000);
+  const sessions: Awaited<ReturnType<typeof readRecords<'ExerciseSession'>>>['records'] = [];
+  let pageToken: string | undefined;
+  do {
+    const page = await readRecords('ExerciseSession', {
+      timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() },
+      pageToken,
+    });
+    sessions.push(...page.records);
+    pageToken = page.pageToken || undefined;
+  } while (pageToken);
+
+  const payload: IngestActivity[] = [];
+  for (const s of sessions) {
+    const window = { operator: 'between' as const, startTime: s.startTime, endTime: s.endTime };
+    // Solo datos de la app que grabó el entreno (ej. Garmin Connect), para no sumar doble
+    // si otra app (Samsung Health) también escribe distancia o calorías.
+    const origin = s.metadata?.dataOrigin;
+    const dataOriginFilter = origin ? [origin] : undefined;
+
+    let hr: number[] = [];
+    try {
+      const hrRecs = await readRecords('HeartRate', { timeRangeFilter: window, dataOriginFilter });
+      const t0 = Date.parse(s.startTime);
+      const t1 = Date.parse(s.endTime);
+      const samples = hrRecs.records
+        .flatMap((r) => r.samples)
+        .filter((x) => {
+          const t = Date.parse(x.time);
+          return t >= t0 && t <= t1;
+        })
+        .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
+        .map((x) => x.beatsPerMinute);
+      hr = downsample(samples);
+    } catch {}
+
+    let distance = 0;
+    try {
+      const d = await aggregateRecord({ recordType: 'Distance', timeRangeFilter: window, dataOriginFilter });
+      distance = d.DISTANCE?.inKilometers ?? 0;
+    } catch {}
+
+    let calories = 0;
+    try {
+      const c = await aggregateRecord({ recordType: 'ActiveCaloriesBurned', timeRangeFilter: window, dataOriginFilter });
+      calories = c.ACTIVE_CALORIES_TOTAL?.inKilocalories ?? 0;
+    } catch {}
+    if (!calories) {
+      try {
+        const c = await aggregateRecord({ recordType: 'TotalCaloriesBurned', timeRangeFilter: window, dataOriginFilter });
+        calories = c.ENERGY_TOTAL?.inKilocalories ?? 0;
+      } catch {}
+    }
+
+    payload.push({
+      sport: sportOf(s.exerciseType),
+      start: s.startTime,
+      end: s.endTime,
+      distance_km: Math.round(distance * 1000) / 1000,
+      calories: Math.round(calories),
+      hr,
+      source: 'health_connect',
+    });
+  }
+
+  let inserted = 0;
+  let updated = 0;
+  for (let i = 0; i < payload.length; i += 10) {
+    const r = await api.ingest(token, payload.slice(i, i + 10));
+    inserted += r.inserted;
+    updated += r.updated;
+  }
+  if (payload.length === 0) await api.ingest(token, []); // marca la hora de la última sincronización
+  return { found: sessions.length, inserted, updated };
+}
+
+export function openHealthSettings() {
+  openHealthConnectSettings();
+}
