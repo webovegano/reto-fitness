@@ -1,0 +1,92 @@
+# Cada push a main:
+#  1) publica la web app (iPhone) en GitHub Pages
+#  2) compila el APK de Android y lo deja en Releases → "apk-latest"
+# Necesita dos variables del repo (Settings → Secrets and variables → Actions → Variables):
+#   SUPABASE_URL       https://xxxx.supabase.co
+#   SUPABASE_ANON_KEY  la "anon / publishable key" de tu proyecto
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+  EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      EXPO_BASE_URL: /${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Revisar variables
+        run: |
+          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Faltan las variables SUPABASE_URL y SUPABASE_ANON_KEY del repo (ver README)"; exit 1
+          fi
+      - run: npm ci
+      - run: npx expo export -p web --output-dir dist
+      - run: node scripts/pwa.mjs dist
+      - run: cp dist/index.html dist/404.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - name: Generar proyecto Android
+        run: npx expo prebuild --platform android --no-install --clean
+        env:
+          CI: 1
+      - name: Compilar APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+      - run: cp android/app/build/outputs/apk/release/app-release.apk RetoFitness.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RetoFitness-apk
+          path: RetoFitness.apk
+      - name: Publicar en Releases (enlace fijo)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: Reto Fitness (Android)
+          body: |
+            Descarga **RetoFitness.apk** en tu Android y ábrelo para instalar.
+            Compilado de ${{ github.sha }}.
+          files: RetoFitness.apk
+          make_latest: true
