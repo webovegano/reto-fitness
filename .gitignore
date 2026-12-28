@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+dist/
+web-build/
+ios/
+*.apk
+.env
+.env.local
+.DS_Store
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
