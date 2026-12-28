@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { api, type Challenge, type Profile } from '../api';
 import { ago, challengeStatus, range } from '../dates';
-import { healthSupported, openHealthSettings, syncHealth } from '../health';
+import { checkConnection, healthSupported, syncHealth, type ConnectionStatus } from '../health';
 import { isIOSWeb, isStandaloneWeb } from '../platform';
 import { storage } from '../storage';
 import { Button, C, Card, ErrorText, Header, Loading, METRICS, Screen, s } from '../ui';
@@ -16,6 +16,13 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
   const [refreshing, setRefreshing] = useState(false);
   const [sync, setSync] = useState<{ busy: boolean; msg: string | null; err: string | null }>({ busy: false, msg: null, err: null });
   const didAuto = useRef(false);
+  const [conn, setConn] = useState<ConnectionStatus | null>(null);
+  const refreshConn = useCallback(async () => {
+    if (!healthSupported) return;
+    try {
+      setConn(await checkConnection());
+    } catch {}
+  }, []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -42,7 +49,8 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
     } catch (e) {
       setSync({ busy: false, msg: null, err: (e as Error).message });
     }
-  }, [profile.token, reloadProfile]);
+    refreshConn();
+  }, [profile.token, reloadProfile, refreshConn]);
 
   useEffect(() => {
     load();
@@ -50,9 +58,10 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
       didAuto.current = true;
       storage.getLastSync().then((t) => {
         if (Date.now() - t > AUTO_SYNC_MS) runSync();
+        else refreshConn();
       });
     }
-  }, [load, runSync]);
+  }, [load, runSync, refreshConn]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -92,15 +101,26 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
           </Text>
           {healthSupported ? (
             <>
+              {conn ? (
+                <Pressable onPress={() => nav.push({ name: 'connection' })} style={{ marginTop: 8 }}>
+                  <Text style={[s.dim, { color: conn.garmin ? C.accent : C.gold, fontWeight: '700' }]}>
+                    {conn.garmin
+                      ? `✅ Garmin conectado · último dato ${ago(conn.garmin.last)}`
+                      : !conn.available
+                        ? '⚠️ Falta Health Connect · toca para arreglarlo'
+                        : !conn.permission
+                          ? '⚠️ Falta dar permiso · toca para arreglarlo'
+                          : '⚠️ Garmin no está mandando datos · toca para conectarlo'}
+                  </Text>
+                </Pressable>
+              ) : null}
               {sync.msg ? <Text style={[s.dim, { color: C.accent, marginTop: 8 }]}>{sync.msg}</Text> : null}
               <ErrorText>{sync.err}</ErrorText>
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
                 <Button title="Sincronizar" onPress={runSync} loading={sync.busy} style={{ flex: 1 }} />
-                <Button title="Permisos" kind="ghost" onPress={openHealthSettings} />
+                <Button title="Conexión" kind="ghost" onPress={() => nav.push({ name: 'connection' })} />
               </View>
-              <Text style={[s.hint, { marginTop: 10 }]}>
-                Se sincroniza solo al abrir la app. En Garmin Connect activa: Configuración → Health Connect.
-              </Text>
+              <Text style={[s.hint, { marginTop: 10 }]}>Se sincroniza solo al abrir la app.</Text>
             </>
           ) : (
             <>
