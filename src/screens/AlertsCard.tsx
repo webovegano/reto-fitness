@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Platform, Text } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { alertState, enableAlerts, type AlertState } from '../alerts';
-import { Button, C, Card, ErrorText, s } from '../ui';
+import { Button, C, Card, ErrorText, s, Text } from '../ui';
 
 // Tarjeta para activar avisos ("te pasaron", reacciones). Se esconde sola cuando ya están activos,
 // salvo con showWhenOn (pantalla de perfil).

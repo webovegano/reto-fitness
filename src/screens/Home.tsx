@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api, type AppNotification, type Challenge, type Profile } from '../api';
 import { AlertsCard } from './AlertsCard';
+import { EmptyState } from '../art';
 import { ago, challengeStatus, range } from '../dates';
 import { checkConnection, healthSupported, syncHealth, type ConnectionStatus } from '../health';
 import { isIOSWeb, isStandaloneWeb } from '../platform';
 import { storage } from '../storage';
-import { Button, C, Card, ErrorText, Header, Loading, METRICS, Screen, s } from '../ui';
+import { Button, C, Card, ErrorText, Header, Loading, METRICS, Screen, s, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 
 const AUTO_SYNC_MS = 15 * 60 * 1000;
@@ -85,14 +86,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
 
   return (
     <Screen>
-      <Header
-        title={`Hola, ${profile.name.split(' ')[0]}`}
-        right={
-          <Pressable onPress={() => nav.push({ name: 'profile' })} hitSlop={10} style={avatar}>
-            <Text style={{ color: C.accentText, fontWeight: '800' }}>{profile.name.slice(0, 1).toUpperCase()}</Text>
-          </Pressable>
-        }
-      />
+      <Header title={`Hola, ${profile.name.split(' ')[0]} 👋`} />
       <ScrollView
         contentContainerStyle={s.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.accent} />}
@@ -100,8 +94,8 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
         {isIOSWeb() && !isStandaloneWeb() ? (
           <Card style={{ borderColor: C.accent }}>
             <Text style={s.body}>
-              📲 Instálala como app: toca <Text style={{ fontWeight: '800' }}>Compartir</Text> en Safari →{' '}
-              <Text style={{ fontWeight: '800' }}>Agregar a inicio</Text>.
+              📲 Instálala como app: toca <Text style={{ fontFamily: FONT[800] }}>Compartir</Text> en Safari →{' '}
+              <Text style={{ fontFamily: FONT[800] }}>Agregar a inicio</Text>.
             </Text>
           </Card>
         ) : null}
@@ -130,25 +124,12 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
                   if (n.data?.code) nav.push({ name: 'challenge', code: n.data.code });
                 }}
               >
-                <Text style={[s.body, { fontWeight: '700' }]}>{n.title}</Text>
+                <Text style={[s.body, { fontFamily: FONT[700] }]}>{n.title}</Text>
                 <Text style={s.dim}>{n.body} · {ago(n.created_at)}</Text>
               </Pressable>
             ))}
           </Card>
         ) : null}
-
-        <Pressable onPress={() => nav.push({ name: 'me' })}>
-          <Card style={{ borderColor: C.accent }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Text style={{ fontSize: 30 }}>📊</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={[s.body, { fontWeight: '800', fontSize: 17 }]}>Mi avance</Text>
-                <Text style={s.dim}>Metas, semana, tendencias, récords y quema del día</Text>
-              </View>
-              <Text style={{ color: C.accent, fontSize: 24 }}>›</Text>
-            </View>
-          </Card>
-        </Pressable>
 
         <AlertsCard token={profile.token} />
 
@@ -163,7 +144,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
             <>
               {conn ? (
                 <Pressable onPress={() => nav.push({ name: 'connection' })} style={{ marginTop: 8 }}>
-                  <Text style={[s.dim, { color: conn.garmin ? C.accent : C.gold, fontWeight: '700' }]}>
+                  <Text style={[s.dim, { color: conn.garmin ? C.accent : C.gold, fontFamily: FONT[700] }]}>
                     {conn.garmin
                       ? `✅ Garmin conectado · último dato ${ago(conn.garmin.last)}`
                       : !conn.available
@@ -194,7 +175,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
             </>
           )}
           <Pressable onPress={() => nav.push({ name: 'activities' })} style={{ marginTop: 12 }}>
-            <Text style={{ color: C.accent, fontWeight: '700' }}>Ver mis entrenos ›</Text>
+            <Text style={{ color: C.accent, fontFamily: FONT[700] }}>Ver mis entrenos ›</Text>
           </Pressable>
         </Card>
 
@@ -206,7 +187,11 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
         {list === null && !error ? <Loading /> : null}
         {list?.length === 0 ? (
           <Card>
-            <Text style={s.body}>Todavía no estás en ningún reto. Crea uno y comparte el código, o únete con el código de alguien.</Text>
+            <EmptyState
+              art="trophy"
+              title="Tu primer reto te espera"
+              text="Crea uno y comparte el código por WhatsApp, o únete con el código de alguien."
+            />
           </Card>
         ) : null}
         {list?.map((c) => {
@@ -216,9 +201,11 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
             <Pressable key={c.id} onPress={() => nav.push({ name: 'challenge', code: c.code })}>
               <Card style={st.kind === 'done' ? { opacity: 0.65 } : undefined}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <Text style={{ fontSize: 30 }}>{m.icon}</Text>
+                  <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: st.kind === 'live' ? 'rgba(198,244,50,0.14)' : C.card2, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 26 }}>{m.icon}</Text>
+                  </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={[s.body, { fontWeight: '800', fontSize: 17 }]} numberOfLines={1}>{c.name}</Text>
+                    <Text style={[s.body, { fontFamily: FONT[800], fontSize: 17 }]} numberOfLines={1}>{c.name}</Text>
                     <Text style={s.dim}>{m.short} · {range(c.starts_on, c.ends_on)} · {c.members} 👥</Text>
                   </View>
                   <Text style={[pill, st.kind === 'live' && { backgroundColor: C.accent, color: C.accentText }]}>{st.text}</Text>
@@ -229,7 +216,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
         })}
 
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
-          <Button title="＋ Crear reto" onPress={() => nav.push({ name: 'create' })} style={{ flex: 1 }} />
+          <Button title="＋  Crear reto" onPress={() => nav.push({ name: 'create' })} style={{ flex: 1 }} />
           <Button title="Unirme" kind="ghost" onPress={() => nav.push({ name: 'join' })} style={{ flex: 1 }} />
         </View>
       </ScrollView>
@@ -237,10 +224,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
   );
 }
 
-const avatar = {
-  width: 36, height: 36, borderRadius: 18, backgroundColor: C.accent, alignItems: 'center' as const, justifyContent: 'center' as const,
-};
 const pill = {
-  color: C.text, backgroundColor: C.card2, fontSize: 12, fontWeight: '700' as const,
+  color: C.text, backgroundColor: C.card2, fontSize: 12, fontFamily: FONT[700],
   paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, overflow: 'hidden' as const,
 };

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import Svg, { Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import { api, type ActivityDetail, type Profile } from '../api';
 import { dateTime } from '../dates';
-import { C, Card, ErrorText, Header, Loading, Screen, fmtNum, s, sportIcon, sportLabel } from '../ui';
+import { C, Card, ErrorText, Header, Loading, Screen, fmtNum, s, sportIcon, sportLabel, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 
 // Zonas por % de tu FC máxima
@@ -85,7 +85,7 @@ export function ActivityDetailScreen({ id, profile, nav }: { id: number; profile
   const stat = (label: string, value: string, unit?: string) => (
     <View style={{ width: '33%', paddingVertical: 8 }}>
       <Text style={s.dim}>{label}</Text>
-      <Text style={{ color: C.text, fontSize: 20, fontWeight: '800' }}>
+      <Text style={{ color: C.text, fontSize: 20, fontFamily: FONT[800] }}>
         {value}{unit ? <Text style={[s.dim, { fontSize: 12 }]}> {unit}</Text> : null}
       </Text>
     </View>

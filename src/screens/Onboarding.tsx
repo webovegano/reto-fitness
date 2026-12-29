@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { KeyboardScroll } from '../KeyboardScroll';
+import { Emblem } from '../art';
 import { api, isConfigured, type Profile } from '../api';
-import { Button, C, Card, ErrorText, Field, Screen, s } from '../ui';
+import { Button, C, Card, ErrorText, Field, Screen, s, Text, FONT } from '../ui';
 import { ProfileForm } from './ProfileForm';
 
 export function Onboarding({ onDone }: { onDone: (p: Profile) => void }) {
@@ -26,8 +27,8 @@ export function Onboarding({ onDone }: { onDone: (p: Profile) => void }) {
   return (
     <Screen>
       <KeyboardScroll contentContainerStyle={[s.content, { paddingTop: 56 }]}>
-        <Text style={{ fontSize: 44 }}>🏁</Text>
-        <Text style={[s.h1, { fontSize: 32, marginTop: 8 }]}>Reto Fitness</Text>
+        <Emblem size={110} />
+        <Text style={[s.h1, { fontSize: 36, marginTop: 14, fontFamily: FONT[900] }]}>Reto Fitness</Text>
         <Text style={[s.body, { color: C.dim, marginTop: 6, marginBottom: 24 }]}>
           Compite con tu gente en calorías, kilómetros o esfuerzo. Tus entrenos de Garmin o Apple Watch llegan solos.
         </Text>

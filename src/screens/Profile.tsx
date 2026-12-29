@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform } from 'react-native';
 import { requestHealthPermission } from '../health';
 import { storage } from '../storage';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { api, type Activity, type Profile } from '../api';
 import { dateTime } from '../dates';
 import { confirm, copy, notify } from '../platform';
-import { Button, C, Card, Chips, ErrorText, Header, Loading, Screen, s, sportIcon, sportLabel } from '../ui';
+import { Button, C, Card, Chips, ErrorText, Header, Loading, Screen, s, sportIcon, sportLabel, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 import { ProfileForm } from './ProfileForm';
 import { AlertsCard } from './AlertsCard';
@@ -17,7 +16,7 @@ export function ProfileScreen({
 }: { profile: Profile; nav: Nav; onSaved: (p: Profile) => void; onLogout: () => void }) {
   return (
     <Screen>
-      <Header title="Perfil" onBack={nav.back} />
+      <Header title="Perfil" onBack={nav.canGoBack ? nav.back : undefined} />
       <KeyboardScroll contentContainerStyle={s.content}>
         <Card>
           <ProfileForm
@@ -94,7 +93,7 @@ export function ActivitiesScreen({ profile, nav }: { profile: Profile; nav: Nav 
           <Pressable key={a.id} onPress={() => nav.push({ name: 'activity', id: a.id })}>
           <Card>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={[s.body, { fontWeight: '800' }]}>{sportIcon(a.sport)} {sportLabel(a.sport)}</Text>
+              <Text style={[s.body, { fontFamily: FONT[800] }]}>{sportIcon(a.sport)} {sportLabel(a.sport)}</Text>
               <Text style={s.dim}>{dateTime(a.started_at)}</Text>
             </View>
             <Text style={[s.body, { marginTop: 6 }]}>

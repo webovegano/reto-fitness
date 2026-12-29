@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, ScrollView, Text, View } from 'react-native';
+import { AppState, ScrollView, View } from 'react-native';
 import { ago } from '../dates';
 import {
   checkConnection,
@@ -9,14 +9,14 @@ import {
   requestHealthPermission,
   type ConnectionStatus,
 } from '../health';
-import { Button, C, Card, ErrorText, Header, Loading, Screen, s } from '../ui';
+import { Button, C, Card, ErrorText, Header, Loading, Screen, s, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 
 function Check({ ok, title, children }: { ok: boolean | null; title: string; children?: React.ReactNode }) {
   const icon = ok === null ? '⏳' : ok ? '✅' : '⚠️';
   return (
     <Card style={ok === false ? { borderColor: C.gold } : undefined}>
-      <Text style={[s.body, { fontWeight: '800', fontSize: 17 }]}>
+      <Text style={[s.body, { fontFamily: FONT[800], fontSize: 17 }]}>
         {icon} {title}
       </Text>
       {children ? <View style={{ marginTop: 8 }}>{children}</View> : null}
@@ -25,7 +25,7 @@ function Check({ ok, title, children }: { ok: boolean | null; title: string; chi
 }
 
 const P = ({ children }: { children: React.ReactNode }) => <Text style={[s.dim, { marginBottom: 6 }]}>{children}</Text>;
-const B = ({ children }: { children: React.ReactNode }) => <Text style={{ color: C.text, fontWeight: '800' }}>{children}</Text>;
+const B = ({ children }: { children: React.ReactNode }) => <Text style={{ color: C.text, fontFamily: FONT[800] }}>{children}</Text>;
 
 export function ConnectionScreen({ nav }: { nav: Nav }) {
   const [st, setSt] = useState<ConnectionStatus | null>(null);

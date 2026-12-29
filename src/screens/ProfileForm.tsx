@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import type { Device, Profile, Sex } from '../api';
 import { isIOSWeb } from '../platform';
-import { Button, C, Chips, ErrorText, Field, Label, s } from '../ui';
+import { Button, C, Chips, ErrorText, Field, Label, s, Text, FONT } from '../ui';
 
 export interface ProfileInput {
   name: string;
@@ -84,7 +84,7 @@ export function ProfileForm({
       </Text>
 
       <Pressable onPress={() => setAdvanced((a) => !a)} style={{ marginBottom: 14 }}>
-        <Text style={{ color: C.accent, fontWeight: '700' }}>
+        <Text style={{ color: C.accent, fontFamily: FONT[700] }}>
           {advanced ? '▾' : '▸'} Opciones avanzadas (ritmo cardíaco)
         </Text>
       </Pressable>

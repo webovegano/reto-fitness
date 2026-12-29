@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Modal, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import Svg, { Polyline } from 'react-native-svg';
-import { api, type Dashboard, type GoalMetric, type Profile } from '../api';
+import { api, type Achievements, type Dashboard, type GoalMetric, type Profile } from '../api';
+import { BADGES } from '../achievements';
+import { Badge, Confetti, EmptyState } from '../art';
+import { success } from '../haptics';
+import { storage } from '../storage';
 import { dateTime, shortDate } from '../dates';
 import { KeyboardScroll } from '../KeyboardScroll';
-import { Button, C, Card, Chips, ErrorText, Field, GOALS, Header, Loading, Screen, fmtNum, s, sportIcon, sportLabel } from '../ui';
+import { Button, C, Card, Chips, ErrorText, Field, GOALS, Header, Loading, Screen, fmtNum, s, sportIcon, sportLabel, Text, FONT, GradientCard, ProgressBar, Ring } from '../ui';
 import type { Nav } from '../nav';
 
 const GOAL_KEYS = Object.keys(GOALS) as GoalMetric[];
@@ -12,11 +16,11 @@ const dec = (m: GoalMetric) => (m.endsWith('_km') ? 1 : 0);
 
 function Delta({ now, prev }: { now: number; prev: number }) {
   if (!prev && !now) return null;
-  if (!prev) return <Text style={{ color: C.accent, fontSize: 12, fontWeight: '700' }}>nuevo</Text>;
+  if (!prev) return <Text style={{ color: C.accent, fontSize: 12, fontFamily: FONT[700] }}>nuevo</Text>;
   const pct = Math.round(((now - prev) / prev) * 100);
   const up = pct >= 0;
   return (
-    <Text style={{ color: up ? C.accent : C.danger, fontSize: 12, fontWeight: '700' }}>
+    <Text style={{ color: up ? C.accent : C.danger, fontSize: 12, fontFamily: FONT[700] }}>
       {up ? '↑' : '↓'} {Math.abs(pct)}%
     </Text>
   );
@@ -26,7 +30,7 @@ function Tile({ icon, label, value, unit, delta }: { icon: string; label: string
   return (
     <View style={{ width: '48%', backgroundColor: C.card2, borderRadius: 12, padding: 12, marginBottom: 10 }}>
       <Text style={s.dim}>{icon} {label}</Text>
-      <Text style={{ color: C.text, fontSize: 22, fontWeight: '800', marginTop: 2 }}>
+      <Text style={{ color: C.text, fontSize: 22, fontFamily: FONT[800], marginTop: 2 }}>
         {value} {unit ? <Text style={[s.dim, { fontSize: 13 }]}>{unit}</Text> : null}
       </Text>
       {delta}
@@ -55,11 +59,26 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
   const [refreshing, setRefreshing] = useState(false);
   const [trend, setTrend] = useState<GoalMetric>('active_min');
   const [editing, setEditing] = useState<Record<string, string> | null>(null);
+  const [ach, setAch] = useState<Achievements | null>(null);
+  const [party, setParty] = useState(false);
+  const [badgeInfo, setBadgeInfo] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      setD(await api.dashboard(profile.token, 12));
+      const dash = await api.dashboard(profile.token, 12);
+      setD(dash);
+      api.achievements(profile.token).then(setAch).catch(() => {});
+      // ¿Cumpliste una meta nueva esta semana? → confeti (una vez por meta por semana)
+      for (const k of Object.keys(dash.goals) as GoalMetric[]) {
+        const key = `${dash.week_start}:${k}`;
+        if (Number(dash.week[k] ?? 0) >= Number(dash.goals[k]) && !(await storage.wasCelebrated(key))) {
+          await storage.markCelebrated(key);
+          setParty(true);
+          success();
+          break;
+        }
+      }
     } catch (e) {
       setError((e as Error).message);
     }
@@ -71,7 +90,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
   if (!d) {
     return (
       <Screen>
-        <Header title="Mi avance" onBack={nav.back} />
+        <Header title="Mi avance" onBack={nav.canGoBack ? nav.back : undefined} />
         <View style={s.content}>
           <ErrorText>{error}</ErrorText>
           {!error ? <Loading /> : <Button title="Reintentar" onPress={load} />}
@@ -98,23 +117,23 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
 
   return (
     <Screen>
-      <Header title="Mi avance" onBack={nav.back} />
+      <Header title="Mi avance" onBack={nav.canGoBack ? nav.back : undefined} />
       <ScrollView
         contentContainerStyle={s.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={C.accent} />}
       >
         {/* Hoy */}
-        <Card>
+        <GradientCard colors={['#1D2716', '#171B22']}>
           <Text style={s.h2}>Hoy</Text>
           <Text style={s.dim}>🔥 Quema total del día</Text>
-          <Text style={{ color: C.text, fontSize: 34, fontWeight: '900' }}>
+          <Text style={{ color: C.text, fontSize: 34, fontFamily: FONT[900] }}>
             {burnActive + burnRest ? fmtNum(burnActive + burnRest) : '—'} <Text style={[s.dim, { fontSize: 15 }]}>kcal</Text>
           </Text>
           {burnActive + burnRest > 0 ? (
             <>
-              <View style={{ flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', marginTop: 8, backgroundColor: C.card2 }}>
+              <View style={{ flexDirection: 'row', height: 12, borderRadius: 6, overflow: 'hidden', marginTop: 8, backgroundColor: C.card2 }}>
                 <View style={{ flex: burnActive || 0.0001, backgroundColor: C.accent }} />
-                <View style={{ flex: burnRest || 0.0001, backgroundColor: '#5CC8FF' }} />
+                <View style={{ flex: burnRest || 0.0001, backgroundColor: C.blue }} />
               </View>
               <Text style={[s.dim, { marginTop: 6 }]}>
                 <Text style={{ color: C.accent }}>■</Text> Activas {fmtNum(burnActive)} · <Text style={{ color: '#5CC8FF' }}>■</Text> En reposo {fmtNum(burnRest)}
@@ -129,35 +148,37 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
             {d.day.sleep_min ? <Tile icon="😴" label="Sueño" value={sleepTxt(d.day.sleep_min)} /> : null}
             {d.day.hrv_ms ? <Tile icon="📈" label="HRV" value={fmtNum(d.day.hrv_ms)} unit="ms" /> : null}
           </View>
-        </Card>
+        </GradientCard>
 
         {/* Metas */}
         <Card>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
             <Text style={[s.h2, { marginBottom: 0 }]}>Metas de la semana</Text>
-            {d.streak > 0 ? <Text style={{ color: C.gold, fontWeight: '800' }}>🔥 {d.streak} sem. seguidas</Text> : null}
+            {d.streak > 0 ? <Text style={{ color: C.gold, fontFamily: FONT[800] }}>🔥 {d.streak} sem. seguidas</Text> : null}
           </View>
           {goals.length === 0 ? (
-            <Text style={[s.dim, { marginBottom: 10 }]}>Ponte metas semanales (entrenos, km, pasos…) y ve tu avance y tu racha.</Text>
+            <EmptyState art="chart" title="Ponte metas" text="Entrenos, minutos, km o pasos por semana. Ve tu avance en anillos y arma tu racha." />
           ) : (
-            goals.map((k) => {
-              const target = Number(d.goals[k]);
-              const val = Number(w[k] ?? 0);
-              const pct = Math.min(100, (val / target) * 100);
-              return (
-                <View key={k} style={{ marginBottom: 12 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={s.body}>{GOALS[k].icon} {GOALS[k].label}</Text>
-                    <Text style={[s.body, { fontWeight: '700' }]}>
-                      {fmtNum(val, dec(k))} / {fmtNum(target, dec(k))} {GOALS[k].unit} {pct >= 100 ? '✅' : ''}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around', marginBottom: 6 }}>
+              {goals.map((k, i) => {
+                const target = Number(d.goals[k]);
+                const val = Number(w[k] ?? 0);
+                const pct = (val / target) * 100;
+                const color = [C.accent, C.blue, C.pink, C.gold][i % 4];
+                return (
+                  <View key={k} style={{ width: '48%', alignItems: 'center', marginBottom: 14 }}>
+                    <Ring pct={pct} size={96} stroke={11} color={color}>
+                      <Text style={{ fontSize: 20 }}>{pct >= 100 ? '✅' : GOALS[k].icon}</Text>
+                      <Text style={{ color: C.text, fontFamily: FONT[800], fontSize: 15 }}>{Math.min(999, Math.round(pct))}%</Text>
+                    </Ring>
+                    <Text style={[s.body, { fontFamily: FONT[600], marginTop: 6 }]}>{GOALS[k].label}</Text>
+                    <Text style={s.dim}>
+                      {fmtNum(val, dec(k))} / {fmtNum(target, dec(k))} {GOALS[k].unit}
                     </Text>
                   </View>
-                  <View style={{ height: 8, backgroundColor: C.card2, borderRadius: 4, marginTop: 6 }}>
-                    <View style={{ height: 8, borderRadius: 4, width: `${Math.max(2, pct)}%`, backgroundColor: pct >= 100 ? C.accent : C.gold }} />
-                  </View>
-                </View>
-              );
-            })
+                );
+              })}
+            </View>
           )}
           <Button
             title={goals.length ? 'Editar metas' : 'Poner metas'}
@@ -249,6 +270,45 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
           </Card>
         ) : null}
 
+        {/* Logros */}
+        {ach ? (
+          <Card>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={[s.h2, { marginBottom: 0 }]}>Logros</Text>
+              <Text style={s.dim}>{BADGES.filter((b) => b.value(ach, d.streak) >= b.target).length} de {BADGES.length}</Text>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {[...BADGES]
+                .sort((x, y) => Number(y.value(ach, d.streak) >= y.target) - Number(x.value(ach, d.streak) >= x.target))
+                .map((b) => {
+                  const v = b.value(ach, d.streak);
+                  const on = v >= b.target;
+                  return (
+                    <Pressable key={b.id} onPress={() => setBadgeInfo(badgeInfo === b.id ? null : b.id)} style={{ width: '25%', alignItems: 'center', marginBottom: 12 }}>
+                      <Badge emoji={b.emoji} tier={b.tier} unlocked={on} size={58} />
+                      <Text style={{ color: on ? C.text : C.dim, fontSize: 11, fontFamily: FONT[600], textAlign: 'center', marginTop: 4 }} numberOfLines={1}>
+                        {b.name}
+                      </Text>
+                      {!on ? <ProgressBar pct={(v / b.target) * 100} height={3} color={C.dim} style={{ width: 44, marginTop: 4 }} /> : null}
+                    </Pressable>
+                  );
+                })}
+            </View>
+            {badgeInfo ? (() => {
+              const b = BADGES.find((x) => x.id === badgeInfo)!;
+              const v = b.value(ach, d.streak);
+              return (
+                <View style={{ backgroundColor: C.card2, borderRadius: 12, padding: 12 }}>
+                  <Text style={[s.body, { fontFamily: FONT[700] }]}>{b.emoji} {b.name}</Text>
+                  <Text style={s.dim}>
+                    {b.desc} · {v >= b.target ? '¡Desbloqueado!' : `llevas ${fmtNum(v, b.unit === 'km' ? 1 : 0)} de ${fmtNum(b.target)} ${b.unit ?? ''}`}
+                  </Text>
+                </View>
+              );
+            })() : null}
+          </Card>
+        ) : null}
+
         {/* Récords */}
         <Card>
           <Text style={s.h2}>Récords personales</Text>
@@ -270,7 +330,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
                   style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.line }}
                 >
                   <Text style={s.body}>{rec.icon} {rec.label}</Text>
-                  <Text style={[s.body, { fontWeight: '800' }]}>
+                  <Text style={[s.body, { fontFamily: FONT[800] }]}>
                     {rec.value} <Text style={s.dim}>{rec.at.length === 10 ? shortDate(rec.at) : shortDate(rec.at.slice(0, 10))}</Text>
                   </Text>
                 </Pressable>
@@ -290,9 +350,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
                     <Text style={s.body}>{sportIcon(sp.sport)} {sportLabel(sp.sport)}</Text>
                     <Text style={s.dim}>{sp.n}× · {fmtNum(sp.minutes)} min</Text>
                   </View>
-                  <View style={{ height: 6, backgroundColor: C.card2, borderRadius: 3, marginTop: 5 }}>
-                    <View style={{ height: 6, borderRadius: 3, width: `${(Number(sp.minutes) / max) * 100}%`, backgroundColor: '#5CC8FF' }} />
-                  </View>
+                  <ProgressBar pct={(Number(sp.minutes) / max) * 100} color={C.blue} height={6} style={{ marginTop: 5 }} />
                 </View>
               );
             })}
@@ -320,6 +378,8 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
         ) : null}
         <ErrorText>{error}</ErrorText>
       </ScrollView>
+
+      {party ? <Confetti onDone={() => setParty(false)} /> : null}
 
       <Modal visible={editing !== null} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}>

@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Text } from 'react-native';
+
 import { KeyboardScroll } from '../KeyboardScroll';
 import { api, type Challenge, type Metric, type Mode, type Profile } from '../api';
 import { addDays, range, ymd } from '../dates';
-import { Button, Card, Chips, ErrorText, Field, Header, Label, METRICS, Screen, s } from '../ui';
+import { Button, Card, Chips, ErrorText, Field, Header, Label, METRICS, Screen, s, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 
 type StartOpt = 'today' | 'tomorrow' | 'monday';
@@ -178,7 +178,7 @@ export function JoinChallenge({ profile, nav }: { profile: Profile; nav: Nav }) 
                 autoCorrect={false}
                 maxLength={6}
                 placeholder="ABC123"
-                style={[s.input, { fontSize: 26, letterSpacing: 6, textAlign: 'center', fontWeight: '800' }]}
+                style={[s.input, { fontSize: 26, letterSpacing: 6, textAlign: 'center', fontFamily: FONT[800] }]}
               />
               <ErrorText>{error}</ErrorText>
               <Button title="Unirme" onPress={next} loading={busy} disabled={code.length !== 6} />

@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Modal, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api, EMOJIS, type Board, type Emoji, type Profile } from '../api';
 import { CumulativeChart } from '../Chart';
 import { ago, challengeStatus, dateTime, range } from '../dates';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { confirm, copy, shareText } from '../platform';
 import { shareCard } from '../shareCard';
-import { Button, C, Card, ErrorText, Field, Header, Loading, METRICS, PLAYER_COLORS, Screen, fmtValue, s, sportIcon } from '../ui';
+import { Avatar } from '../art';
+import { Button, C, Card, ErrorText, Field, Header, Loading, METRICS, PLAYER_COLORS, Screen, fmtValue, s, sportIcon, Text, FONT, GradientCard, ProgressBar } from '../ui';
 import type { Nav } from '../nav';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -127,7 +128,7 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
             {/* Tarjeta de cierre: se comparte como imagen en Android */}
             <View ref={cardRef} collapsable={false} style={{ backgroundColor: C.bg, borderRadius: 18, marginBottom: 12 }}>
               <View style={{ backgroundColor: C.card, borderRadius: 18, padding: 18, borderWidth: 1, borderColor: C.accent }}>
-                <Text style={{ color: C.accent, fontWeight: '800', fontSize: 13, letterSpacing: 1 }}>RETO FITNESS · RESULTADOS</Text>
+                <Text style={{ color: C.accent, fontFamily: FONT[800], fontSize: 13, letterSpacing: 1 }}>RETO FITNESS · RESULTADOS</Text>
                 <Text style={[s.h1, { fontSize: 22, marginTop: 4 }]}>{c.name}</Text>
                 <Text style={[s.dim, { marginBottom: 14 }]}>{m.icon} {m.label} · {range(c.starts_on, c.ends_on)}</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 10, marginBottom: 14 }}>
@@ -138,7 +139,7 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
                     return (
                       <View key={i} style={{ flex: 1, alignItems: 'center' }}>
                         <Text style={{ fontSize: i === 0 ? 34 : 26 }}>{MEDALS[i]}</Text>
-                        <Text style={[s.body, { fontWeight: '800', textAlign: 'center' }]} numberOfLines={1}>{r.name}</Text>
+                        <Text style={[s.body, { fontFamily: FONT[800], textAlign: 'center' }]} numberOfLines={1}>{r.name}</Text>
                         <Text style={[s.dim, { marginBottom: 4 }]}>{fmtScore(score(r))}</Text>
                         <View style={{ height: h, alignSelf: 'stretch', borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundColor: i === 0 ? C.accent : C.card2 }} />
                       </View>
@@ -146,7 +147,7 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
                   })}
                 </View>
                 <Text style={s.body}>
-                  Entre todos: <Text style={{ fontWeight: '800' }}>{fmtValue(board.stats.total, c.metric)} {m.unit}</Text> en {board.stats.workouts} entrenos ({Math.round(board.stats.minutes / 60)} h)
+                  Entre todos: <Text style={{ fontFamily: FONT[800] }}>{fmtValue(board.stats.total, c.metric)} {m.unit}</Text> en {board.stats.workouts} entrenos ({Math.round(board.stats.minutes / 60)} h)
                 </Text>
                 {board.stats.best ? (
                   <Text style={[s.dim, { marginTop: 4 }]}>
@@ -163,14 +164,14 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
         ) : null}
 
         {hero ? (
-          <Card style={{ backgroundColor: C.accent, borderColor: C.accent }}>
-            <Text style={{ color: C.accentText, fontSize: 18, fontWeight: '800' }}>{hero}</Text>
+          <GradientCard>
+            <Text style={{ color: C.accentText, fontSize: 19, fontFamily: FONT[800] }}>{hero}</Text>
             {me ? (
-              <Text style={{ color: C.accentText, marginTop: 4, fontWeight: '600' }}>
+              <Text style={{ color: C.accentText, marginTop: 4, fontFamily: FONT[600] }}>
                 Tú: {fmtValue(me.value, c.metric)} {m.unit}{isGoal && me.goal ? ` de ${fmtValue(me.goal, c.metric)} (${Math.round(me.pct)}%)` : ''}
               </Text>
             ) : null}
-          </Card>
+          </GradientCard>
         ) : null}
 
         {isGoal && me && !me.goal ? (
@@ -185,11 +186,12 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
           {rows.map((r, i) => (
             <View key={r.player_id} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Text style={{ width: 28, fontSize: i < 3 ? 22 : 15, color: C.dim, textAlign: 'center', fontWeight: '700' }}>
+                <Text style={{ width: 26, fontSize: i < 3 ? 20 : 15, color: C.dim, textAlign: 'center', fontFamily: FONT[700] }}>
                   {i < 3 && score(r) > 0 ? MEDALS[i] : `${i + 1}`}
                 </Text>
+                <Avatar name={r.name} color={PLAYER_COLORS[i % PLAYER_COLORS.length]} size={32} />
                 <View style={{ flex: 1 }}>
-                  <Text style={[s.body, { fontWeight: r.is_me ? '800' : '600' }]}>
+                  <Text style={[s.body, { fontFamily: r.is_me ? FONT[800] : FONT[600] }]}>
                     {r.name}{r.is_me ? ' (tú)' : ''}
                   </Text>
                   <Text style={s.dim}>
@@ -198,19 +200,17 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
                       : `${r.activities} entreno${r.activities === 1 ? '' : 's'}`} · sincronizó {ago(r.last_sync_at)}
                   </Text>
                 </View>
-                <Text style={[s.body, { fontWeight: '800', fontSize: 17 }]}>
+                <Text style={[s.body, { fontFamily: FONT[800], fontSize: 17 }]}>
                   {r.estimated ? '≈' : ''}{isGoal ? `${Math.round(r.pct)}%` : fmtValue(r.value, c.metric)}{' '}
                   {isGoal ? null : <Text style={s.dim}>{m.unit}</Text>}
                 </Text>
               </View>
-              <View style={{ height: 6, backgroundColor: C.card2, borderRadius: 3, marginTop: 8, marginLeft: 38 }}>
-                <View
-                  style={{
-                    height: 6, borderRadius: 3, width: `${Math.min(100, Math.max(2, (score(r) / top) * 100))}%`,
-                    backgroundColor: PLAYER_COLORS[i % PLAYER_COLORS.length],
-                  }}
-                />
-              </View>
+              <ProgressBar
+                pct={Math.max(2, (score(r) / top) * 100)}
+                color={PLAYER_COLORS[i % PLAYER_COLORS.length]}
+                height={6}
+                style={{ marginTop: 8, marginLeft: 68 }}
+              />
             </View>
           ))}
           {rows.some((r) => r.estimated) ? (
@@ -235,12 +235,12 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
                   <Text style={{ fontSize: 20 }}>{sportIcon(a.sport)}</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={s.body}>
-                      <Text style={{ fontWeight: '700' }}>{a.name}</Text> · {Math.round(a.duration_min)} min
+                      <Text style={{ fontFamily: FONT[700] }}>{a.name}</Text> · {Math.round(a.duration_min)} min
                       {a.distance_km > 0 ? ` · ${Number(a.distance_km).toFixed(1)} km` : ''}
                     </Text>
                     <Text style={s.dim}>{dateTime(a.started_at)}</Text>
                   </View>
-                  {a.value > 0 ? <Text style={[s.body, { color: C.accent, fontWeight: '800' }]}>+{fmtValue(a.value, c.metric)}</Text> : null}
+                  {a.value > 0 ? <Text style={[s.body, { color: C.accent, fontFamily: FONT[800] }]}>+{fmtValue(a.value, c.metric)}</Text> : null}
                 </Pressable>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8, marginLeft: 30 }}>
                   {EMOJIS.map((e) => {
@@ -259,7 +259,7 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
                         }}
                       >
                         <Text style={{ fontSize: 15 }}>{e}</Text>
-                        {n > 0 ? <Text style={{ color: C.text, fontSize: 12, fontWeight: '700' }}>{n}</Text> : null}
+                        {n > 0 ? <Text style={{ color: C.text, fontSize: 12, fontFamily: FONT[700] }}>{n}</Text> : null}
                       </Pressable>
                     );
                   })}
@@ -272,7 +272,7 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
         <Card>
           <Text style={s.h2}>Invita a tu gente</Text>
           <Pressable onPress={() => copy(c.code, 'Código copiado')}>
-            <Text style={{ color: C.accent, fontSize: 34, fontWeight: '900', letterSpacing: 6, textAlign: 'center', marginVertical: 8 }}>
+            <Text style={{ color: C.accent, fontSize: 34, fontFamily: FONT[900], letterSpacing: 6, textAlign: 'center', marginVertical: 8 }}>
               {c.code}
             </Text>
           </Pressable>
@@ -356,7 +356,7 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
 function MenuItem({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [{ paddingVertical: 14, paddingHorizontal: 16 }, pressed && { backgroundColor: C.card2 }]}>
-      <Text style={{ color: danger ? C.danger : C.text, fontSize: 15, fontWeight: '600' }}>{label}</Text>
+      <Text style={{ color: danger ? C.danger : C.text, fontSize: 15, fontFamily: FONT[600] }}>{label}</Text>
     </Pressable>
   );
 }

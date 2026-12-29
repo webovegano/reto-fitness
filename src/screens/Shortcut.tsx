@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { RPC_INGEST_URL, SUPABASE_ANON_KEY, api, type Profile } from '../api';
 import { ago } from '../dates';
 import { copy } from '../platform';
-import { Button, C, Card, ErrorText, Field, Header, Screen, s } from '../ui';
+import { Button, C, Card, ErrorText, Field, Header, Screen, s, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 
 function CopyRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
@@ -24,17 +24,17 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   return (
     <View style={{ flexDirection: 'row', gap: 12, marginBottom: 16 }}>
       <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: C.accentText, fontWeight: '800' }}>{n}</Text>
+        <Text style={{ color: C.accentText, fontFamily: FONT[800] }}>{n}</Text>
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={[s.body, { fontWeight: '800', marginBottom: 4 }]}>{title}</Text>
+        <Text style={[s.body, { fontFamily: FONT[800], marginBottom: 4 }]}>{title}</Text>
         {children}
       </View>
     </View>
   );
 }
 
-const B = ({ children }: { children: React.ReactNode }) => <Text style={{ fontWeight: '800', color: C.text }}>{children}</Text>;
+const B = ({ children }: { children: React.ReactNode }) => <Text style={{ fontFamily: FONT[800], color: C.text }}>{children}</Text>;
 const P = ({ children }: { children: React.ReactNode }) => <Text style={[s.dim, { marginBottom: 4 }]}>{children}</Text>;
 
 export function ShortcutScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
