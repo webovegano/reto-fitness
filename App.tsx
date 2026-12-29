@@ -1,12 +1,14 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, View } from 'react-native';
+import { BackHandler, Platform, Pressable, View } from 'react-native';
+import { useFonts, Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold, Outfit_700Bold, Outfit_800ExtraBold, Outfit_900Black } from '@expo-google-fonts/outfit';
 import { api, type Profile } from './src/api';
 import { alertState, initialChallengeCode, onAlertTap } from './src/alerts';
 import { registerBackgroundSync } from './src/background';
 import type { Nav, Route } from './src/nav';
 import { storage } from './src/storage';
-import { C, Loading } from './src/ui';
+import { C, FONT, Icon, Loading, Text } from './src/ui';
+import { tap } from './src/haptics';
 import { ChallengeScreen } from './src/screens/ChallengeScreen';
 import { CreateChallenge, JoinChallenge } from './src/screens/CreateJoin';
 import { Home } from './src/screens/Home';
@@ -17,7 +19,38 @@ import { ConnectionScreen } from './src/screens/Connection';
 import { DashboardScreen } from './src/screens/Dashboard';
 import { ActivityDetailScreen } from './src/screens/ActivityDetail';
 
+type TabName = 'home' | 'me' | 'profile';
+const TABS: { name: TabName; label: string; icon: React.ComponentProps<typeof Icon>['name']; iconOn: React.ComponentProps<typeof Icon>['name'] }[] = [
+  { name: 'home', label: 'Retos', icon: 'trophy-outline', iconOn: 'trophy' },
+  { name: 'me', label: 'Mi avance', icon: 'stats-chart-outline', iconOn: 'stats-chart' },
+  { name: 'profile', label: 'Perfil', icon: 'person-circle-outline', iconOn: 'person-circle' },
+];
+
+function TabBar({ active, onPress }: { active: TabName; onPress: (t: TabName) => void }) {
+  return (
+    <View
+      style={{
+        flexDirection: 'row', backgroundColor: '#12161C', borderTopWidth: 1, borderTopColor: C.line,
+        paddingTop: 8, paddingBottom: Platform.OS === 'web' ? 10 : 26,
+      }}
+    >
+      {TABS.map((t) => {
+        const on = t.name === active;
+        return (
+          <Pressable key={t.name} onPress={() => { tap(); onPress(t.name); }} style={{ flex: 1, alignItems: 'center', gap: 2 }}>
+            <Icon name={on ? t.iconOn : t.icon} size={24} color={on ? C.accent : C.dim} />
+            <Text style={{ fontSize: 11, color: on ? C.accent : C.dim, fontFamily: on ? FONT[700] : FONT[500] }}>{t.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold, Outfit_700Bold, Outfit_800ExtraBold, Outfit_900Black,
+  });
   const [booting, setBooting] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [stack, setStack] = useState<Route[]>(() => {
@@ -66,9 +99,11 @@ export default function App() {
       push: (r) => setStack((st) => [...st, r]),
       replace: (r) => setStack((st) => [...st.slice(0, -1), r]),
       back: () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st)),
+      canGoBack: false,
     }),
     [],
   );
+  const navHere: Nav = useMemo(() => ({ ...nav, canGoBack: stack.length > 1 }), [nav, stack.length]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -82,8 +117,10 @@ export default function App() {
   }, [stack.length, nav]);
 
   const route = stack[stack.length - 1];
+  const isTab = stack.length === 1 && (route.name === 'home' || route.name === 'me' || route.name === 'profile');
 
   let screen: React.ReactNode;
+  if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   if (booting || (profile && !profile.name)) screen = <Loading />;
   else if (!profile) {
     screen = (
@@ -98,22 +135,22 @@ export default function App() {
   } else {
     switch (route.name) {
       case 'home':
-        screen = <Home profile={profile} nav={nav} reloadProfile={reloadProfile} />;
+        screen = <Home profile={profile} nav={navHere} reloadProfile={reloadProfile} />;
         break;
       case 'challenge':
-        screen = <ChallengeScreen key={route.code} code={route.code} profile={profile} nav={nav} />;
+        screen = <ChallengeScreen key={route.code} code={route.code} profile={profile} nav={navHere} />;
         break;
       case 'create':
-        screen = <CreateChallenge profile={profile} nav={nav} />;
+        screen = <CreateChallenge profile={profile} nav={navHere} />;
         break;
       case 'join':
-        screen = <JoinChallenge profile={profile} nav={nav} />;
+        screen = <JoinChallenge profile={profile} nav={navHere} />;
         break;
       case 'profile':
         screen = (
           <ProfileScreen
             profile={profile}
-            nav={nav}
+            nav={navHere}
             onSaved={setProfile}
             onLogout={async () => {
               await storage.clearToken();
@@ -124,19 +161,19 @@ export default function App() {
         );
         break;
       case 'activities':
-        screen = <ActivitiesScreen profile={profile} nav={nav} />;
+        screen = <ActivitiesScreen profile={profile} nav={navHere} />;
         break;
       case 'shortcut':
-        screen = <ShortcutScreen profile={profile} nav={nav} />;
+        screen = <ShortcutScreen profile={profile} nav={navHere} />;
         break;
       case 'connection':
-        screen = <ConnectionScreen nav={nav} />;
+        screen = <ConnectionScreen nav={navHere} />;
         break;
       case 'me':
-        screen = <DashboardScreen profile={profile} nav={nav} />;
+        screen = <DashboardScreen profile={profile} nav={navHere} />;
         break;
       case 'activity':
-        screen = <ActivityDetailScreen key={route.id} id={route.id} profile={profile} nav={nav} />;
+        screen = <ActivityDetailScreen key={route.id} id={route.id} profile={profile} nav={navHere} />;
         break;
     }
   }
@@ -144,7 +181,8 @@ export default function App() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <StatusBar style="light" />
-      {screen}
+      <View style={{ flex: 1 }}>{screen}</View>
+      {profile?.name && isTab ? <TabBar active={route.name as TabName} onPress={(t) => setStack([{ name: t }])} /> : null}
     </View>
   );
 }
