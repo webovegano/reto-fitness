@@ -8,7 +8,14 @@ const VAPID_PUBLIC = Deno.env.get('VAPID_PUBLIC') ?? '';
 const VAPID_PRIVATE = Deno.env.get('VAPID_PRIVATE') ?? '';
 const PUSH_SECRET = Deno.env.get('PUSH_SECRET') ?? '';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
-const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('PUBLISHABLE_KEY') ?? '';
+const publishable = (() => {
+  try {
+    return (Object.values(JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}'))[0] as string) ?? '';
+  } catch {
+    return '';
+  }
+})();
+const ANON_KEY = publishable || Deno.env.get('SUPABASE_ANON_KEY') || '';
 
 webpush.setVapidDetails('https://webovegano.github.io/reto-fitness/', VAPID_PUBLIC, VAPID_PRIVATE);
 
