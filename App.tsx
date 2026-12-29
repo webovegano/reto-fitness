@@ -2,6 +2,8 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { api, type Profile } from './src/api';
+import { alertState, initialChallengeCode, onAlertTap } from './src/alerts';
+import { registerBackgroundSync } from './src/background';
 import type { Nav, Route } from './src/nav';
 import { storage } from './src/storage';
 import { C, Loading } from './src/ui';
@@ -16,7 +18,19 @@ import { ConnectionScreen } from './src/screens/Connection';
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
+  const [stack, setStack] = useState<Route[]>(() => {
+    const code = initialChallengeCode(); // web: se abrió desde un aviso push
+    return code ? [{ name: 'home' }, { name: 'challenge', code }] : [{ name: 'home' }];
+  });
+
+  // Android: al tocar una notificación se abre su reto
+  useEffect(() => onAlertTap((code) => setStack([{ name: 'home' }, { name: 'challenge', code }])), []);
+
+  // Android: si los avisos ya están activos, asegura la tarea en segundo plano
+  useEffect(() => {
+    if (!profile?.token) return;
+    alertState().then((st) => { if (st === 'on') registerBackgroundSync(); }).catch(() => {});
+  }, [profile?.token]);
 
   useEffect(() => {
     (async () => {

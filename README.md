@@ -16,7 +16,7 @@ Un solo código que corre como **app nativa de Android** (lee Garmin vía Health
 ## 1. Backend en Supabase (5 min)
 
 1. Crea cuenta y proyecto gratis en [supabase.com](https://supabase.com) (región: la más cercana, p. ej. `us-east`).
-2. **SQL Editor → New query**, pega todo `supabase/schema.sql` y dale **Run**. Debe terminar sin errores.
+2. **SQL Editor → New query**, pega todo `supabase/schema.sql` y dale **Run**. Luego, en otra query, `supabase/v2.sql` → **Run**. Deben terminar sin errores (se pueden repetir).
 3. **Project Settings → API Keys**: copia la **URL del proyecto** (`https://xxxx.supabase.co`) y la **Publishable key** (`sb_publishable_…`).
    Si tu proyecto solo muestra la `anon` key antigua, también sirve.
 
@@ -68,6 +68,12 @@ Un solo código que corre como **app nativa de Android** (lee Garmin vía Health
 - Cambiar edad, FC en reposo o FC máxima en el perfil recalcula todos tus entrenos.
 - Un entreno que llega dos veces (±2 min de diferencia) se actualiza, no se duplica.
 - Los días se cuentan en hora de Ciudad de México.
+
+## Avisos (v1.1)
+
+- **Android:** notificaciones locales. Una tarea en segundo plano (cada ~15 min) sincroniza Health Connect y muestra los avisos nuevos. Requiere el permiso de Health Connect «leer en segundo plano» y el de notificaciones (botón «Activar avisos»).
+- **iPhone:** Web Push (iOS 16.4+, app agregada a inicio). La base de datos llama a la Edge Function `supabase/functions/push` vía `pg_net`.
+  Configuración (una vez): desplegar la función con *Verify JWT* apagado; secretos `VAPID_PUBLIC`, `VAPID_PRIVATE`, `PUSH_SECRET` (= `app_config.push_secret`); y en `app_config` las llaves `vapid_public` y `push_fn_url`.
 
 ## Por validar en la primera prueba
 

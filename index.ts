@@ -1,5 +1,6 @@
 import { registerRootComponent } from 'expo';
 
+import './src/background'; // registra la tarea de Android antes de montar la app
 import App from './App';
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);
