@@ -9,6 +9,7 @@ const base = (process.env.EXPO_BASE_URL || '').replace(/\/$/, '');
 for (const f of ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png']) {
   copyFileSync(join('assets', f), join(out, f));
 }
+copyFileSync(join('web', 'sw.js'), join(out, 'sw.js')); // avisos push en iPhone
 
 writeFileSync(
   join(out, 'manifest.webmanifest'),
