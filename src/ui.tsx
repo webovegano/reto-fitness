@@ -241,6 +241,8 @@ export const s = StyleSheet.create({
   h2: { color: C.text, fontSize: 18, fontFamily: FONT[700], marginBottom: 8 },
   body: { color: C.text, fontSize: 15, lineHeight: 21, fontFamily: FONT[400] },
   dim: { color: C.dim, fontSize: 13, lineHeight: 18, fontFamily: FONT[400] },
+  // Para texto anidado dentro de un número grande: sin lineHeight (en Android lo aplasta)
+  unit: { color: C.dim, fontSize: 13, fontFamily: FONT[500] },
   card: { backgroundColor: C.card, borderRadius: 20, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: C.line },
   btn: { borderRadius: 14, paddingVertical: 14, paddingHorizontal: 18, alignItems: 'center', borderWidth: 1 },
   btnText: { fontSize: 16, fontFamily: FONT[700] },
