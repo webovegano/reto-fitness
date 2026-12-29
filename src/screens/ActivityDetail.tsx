@@ -85,8 +85,8 @@ export function ActivityDetailScreen({ id, profile, nav }: { id: number; profile
   const stat = (label: string, value: string, unit?: string) => (
     <View style={{ width: '33%', paddingVertical: 8 }}>
       <Text style={s.dim}>{label}</Text>
-      <Text style={{ color: C.text, fontSize: 20, fontFamily: FONT[800] }}>
-        {value}{unit ? <Text style={[s.dim, { fontSize: 12 }]}> {unit}</Text> : null}
+      <Text style={{ color: C.text, fontSize: 20, lineHeight: 28, fontFamily: FONT[800] }}>
+        {value}{unit ? <Text style={[s.unit, { fontSize: 12 }]}> {unit}</Text> : null}
       </Text>
     </View>
   );

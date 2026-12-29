@@ -202,7 +202,7 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
                 </View>
                 <Text style={[s.body, { fontFamily: FONT[800], fontSize: 17 }]}>
                   {r.estimated ? '≈' : ''}{isGoal ? `${Math.round(r.pct)}%` : fmtValue(r.value, c.metric)}{' '}
-                  {isGoal ? null : <Text style={s.dim}>{m.unit}</Text>}
+                  {isGoal ? null : <Text style={s.unit}>{m.unit}</Text>}
                 </Text>
               </View>
               <ProgressBar
@@ -272,7 +272,7 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
         <Card>
           <Text style={s.h2}>Invita a tu gente</Text>
           <Pressable onPress={() => copy(c.code, 'Código copiado')}>
-            <Text style={{ color: C.accent, fontSize: 34, fontFamily: FONT[900], letterSpacing: 6, textAlign: 'center', marginVertical: 8 }}>
+            <Text style={{ color: C.accent, fontSize: 34, lineHeight: 44, fontFamily: FONT[900], letterSpacing: 6, textAlign: 'center', marginVertical: 8 }}>
               {c.code}
             </Text>
           </Pressable>

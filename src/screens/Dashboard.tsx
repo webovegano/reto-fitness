@@ -30,8 +30,8 @@ function Tile({ icon, label, value, unit, delta }: { icon: string; label: string
   return (
     <View style={{ width: '48%', backgroundColor: C.card2, borderRadius: 12, padding: 12, marginBottom: 10 }}>
       <Text style={s.dim}>{icon} {label}</Text>
-      <Text style={{ color: C.text, fontSize: 22, fontFamily: FONT[800], marginTop: 2 }}>
-        {value} {unit ? <Text style={[s.dim, { fontSize: 13 }]}>{unit}</Text> : null}
+      <Text style={{ color: C.text, fontSize: 22, lineHeight: 30, fontFamily: FONT[800], marginTop: 2 }}>
+        {value} {unit ? <Text style={[s.unit, { fontSize: 13 }]}>{unit}</Text> : null}
       </Text>
       {delta}
     </View>
@@ -126,8 +126,8 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
         <GradientCard colors={['#1D2716', '#171B22']}>
           <Text style={s.h2}>Hoy</Text>
           <Text style={s.dim}>🔥 Quema total del día</Text>
-          <Text style={{ color: C.text, fontSize: 34, fontFamily: FONT[900] }}>
-            {burnActive + burnRest ? fmtNum(burnActive + burnRest) : '—'} <Text style={[s.dim, { fontSize: 15 }]}>kcal</Text>
+          <Text style={{ color: C.text, fontSize: 34, lineHeight: 44, fontFamily: FONT[900], marginTop: 2 }}>
+            {burnActive + burnRest ? fmtNum(burnActive + burnRest) : '—'} <Text style={[s.unit, { fontSize: 15 }]}>kcal</Text>
           </Text>
           {burnActive + burnRest > 0 ? (
             <>
@@ -331,7 +331,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
                 >
                   <Text style={s.body}>{rec.icon} {rec.label}</Text>
                   <Text style={[s.body, { fontFamily: FONT[800] }]}>
-                    {rec.value} <Text style={s.dim}>{rec.at.length === 10 ? shortDate(rec.at) : shortDate(rec.at.slice(0, 10))}</Text>
+                    {rec.value} <Text style={s.unit}>{rec.at.length === 10 ? shortDate(rec.at) : shortDate(rec.at.slice(0, 10))}</Text>
                   </Text>
                 </Pressable>
               );
