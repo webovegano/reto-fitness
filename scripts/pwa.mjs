@@ -46,7 +46,7 @@ html = html
       '<meta name="mobile-web-app-capable" content="yes">',
       '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
       '<meta name="apple-mobile-web-app-title" content="Reto">',
-      '<style>body{background:#0E1116}#root{padding-top:env(safe-area-inset-top)}</style>',
+      '<style>body{background:#0E1116}#root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}</style>',
       '</head>',
     ].join('\n'),
   );
