@@ -8,7 +8,7 @@ export interface SyncResult {
   updated: number;
 }
 
-export async function syncHealth(_token: string, _days = 30): Promise<SyncResult> {
+export async function syncHealth(_token: string, _days = 30, _interactive = true): Promise<SyncResult> {
   throw new Error('La sincronización automática solo existe en la app de Android.');
 }
 
@@ -20,6 +20,7 @@ export interface ConnectionStatus {
   permission: boolean; // Reto Fitness puede leer entrenos y ritmo cardíaco
   garmin: { last: string } | null; // último dato que Garmin Connect escribió en Health Connect
   origins: { pkg: string; name: string; last: string }[]; // apps que sí están escribiendo datos
+  background: boolean; // permiso para leer en segundo plano
 }
 
 export async function checkConnection(_days = 14): Promise<ConnectionStatus | null> {
@@ -28,3 +29,7 @@ export async function checkConnection(_days = 14): Promise<ConnectionStatus | nu
 export async function requestHealthPermission() {}
 export async function openGarminConnect() {}
 export async function openHealthConnectStore() {}
+
+export async function hasBackgroundAccess() {
+  return false;
+}

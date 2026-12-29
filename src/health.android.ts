@@ -2,7 +2,10 @@
 // y los manda al servidor. Metro escoge este archivo en Android en lugar de health.ts.
 import {
   ExerciseType,
+  FeatureStatus,
+  HealthConnectFeature,
   SdkAvailabilityStatus,
+  getFeatureStatus,
   aggregateRecord,
   getGrantedPermissions,
   getSdkStatus,
@@ -11,7 +14,7 @@ import {
   readRecords,
   requestPermission,
 } from 'react-native-health-connect';
-import type { Permission } from 'react-native-health-connect';
+import type { BackgroundAccessPermission, Permission } from 'react-native-health-connect';
 import { Linking } from 'react-native';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { api, type IngestActivity } from './api';
@@ -31,7 +34,26 @@ const PERMISSIONS: Permission[] = [
   { accessType: 'read', recordType: 'Distance' },
   { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
   { accessType: 'read', recordType: 'TotalCaloriesBurned' },
+  { accessType: 'read', recordType: 'RestingHeartRate' },
 ];
+const BACKGROUND: BackgroundAccessPermission = { accessType: 'read', recordType: 'BackgroundAccessPermission' };
+
+async function backgroundSupported() {
+  try {
+    return (await getFeatureStatus(HealthConnectFeature.READ_HEALTH_DATA_IN_BACKGROUND)) === FeatureStatus.AVAILABLE;
+  } catch {
+    return false;
+  }
+}
+
+export async function hasBackgroundAccess() {
+  try {
+    const granted = await getGrantedPermissions();
+    return granted.some((g) => g.recordType === 'BackgroundAccessPermission');
+  } catch {
+    return false;
+  }
+}
 
 const RUN_TYPES: number[] = [ExerciseType.RUNNING, ExerciseType.RUNNING_TREADMILL];
 const BIKE_TYPES: number[] = [ExerciseType.BIKING, ExerciseType.BIKING_STATIONARY];
@@ -51,7 +73,8 @@ function downsample(values: number[], max = 600): number[] {
   return out;
 }
 
-async function ensureReady() {
+// interactive=false: se usa en segundo plano, donde no se pueden pedir permisos
+async function ensureReady(interactive = true) {
   const status = await getSdkStatus();
   if (status !== SdkAvailabilityStatus.SDK_AVAILABLE) {
     throw new Error(
@@ -62,19 +85,38 @@ async function ensureReady() {
   if (!ok) throw new Error('No se pudo iniciar Health Connect.');
 
   const granted = await getGrantedPermissions();
-  const has = (t: string) => granted.some((g) => 'recordType' in g && g.recordType === t && g.accessType === 'read');
-  if (!PERMISSIONS.every((p) => has(p.recordType))) {
-    const after = await requestPermission(PERMISSIONS);
-    const hasAfter = (t: string) =>
-      after.some((g) => 'recordType' in g && g.recordType === t && g.accessType === 'read');
-    if (!hasAfter('ExerciseSession')) {
+  const has = (t: string) => granted.some((g) => g.recordType === t && g.accessType === 'read');
+  const wantBg = (await backgroundSupported()) && !has('BackgroundAccessPermission');
+  if (!PERMISSIONS.every((p) => has(p.recordType)) || wantBg) {
+    if (!interactive) {
+      if (!has('ExerciseSession')) throw new Error('Sin permiso de Health Connect.');
+      return;
+    }
+    const after = await requestPermission(wantBg ? [...PERMISSIONS, BACKGROUND] : PERMISSIONS);
+    if (!after.some((g) => g.recordType === 'ExerciseSession') && !has('ExerciseSession')) {
       throw new Error('Sin permiso para leer entrenamientos. Dale acceso en Health Connect.');
     }
   }
 }
 
-export async function syncHealth(token: string, days = 30): Promise<SyncResult> {
-  await ensureReady();
+// FC en reposo: mediana de los últimos 7 días (la escribe Garmin cada día)
+async function restingHr(): Promise<number | null> {
+  try {
+    const end = new Date();
+    const start = new Date(end.getTime() - 7 * 86400000);
+    const r = await readRecords('RestingHeartRate', {
+      timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() },
+    });
+    const v = r.records.map((x) => x.beatsPerMinute).filter((b) => b >= 30 && b <= 120).sort((a, b) => a - b);
+    return v.length ? v[Math.floor(v.length / 2)] : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncHealth(token: string, days = 30, interactive = true): Promise<SyncResult> {
+  await ensureReady(interactive);
+  const rest = await restingHr();
 
   const end = new Date();
   const start = new Date(end.getTime() - days * 86400000);
@@ -145,11 +187,11 @@ export async function syncHealth(token: string, days = 30): Promise<SyncResult> 
   let inserted = 0;
   let updated = 0;
   for (let i = 0; i < payload.length; i += 10) {
-    const r = await api.ingest(token, payload.slice(i, i + 10));
+    const r = await api.ingest(token, payload.slice(i, i + 10), i === 0 ? rest : null);
     inserted += r.inserted;
     updated += r.updated;
   }
-  if (payload.length === 0) await api.ingest(token, []); // marca la hora de la última sincronización
+  if (payload.length === 0) await api.ingest(token, [], rest); // marca la hora de la última sincronización
   return { found: sessions.length, inserted, updated };
 }
 
@@ -174,13 +216,13 @@ const nameOf = (pkg: string) => ORIGIN_NAMES[pkg] ?? pkg;
 export async function checkConnection(days = 14): Promise<ConnectionStatus> {
   const status = await getSdkStatus();
   if (status !== SdkAvailabilityStatus.SDK_AVAILABLE) {
-    return { available: false, needsUpdate: status === SdkAvailabilityStatus.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED, permission: false, garmin: null, origins: [] };
+    return { available: false, needsUpdate: status === SdkAvailabilityStatus.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED, permission: false, garmin: null, origins: [], background: false };
   }
   await initialize();
   const granted = await getGrantedPermissions();
-  const has = (t: string) => granted.some((g) => 'recordType' in g && g.recordType === t && g.accessType === 'read');
+  const has = (t: string) => granted.some((g) => g.recordType === t && g.accessType === 'read');
   const permission = has('ExerciseSession') && has('HeartRate');
-  if (!permission) return { available: true, needsUpdate: false, permission: false, garmin: null, origins: [] };
+  if (!permission) return { available: true, needsUpdate: false, permission: false, garmin: null, origins: [], background: false };
 
   const end = new Date();
   const start = new Date(end.getTime() - days * 86400000);
@@ -203,12 +245,12 @@ export async function checkConnection(days = 14): Promise<ConnectionStatus> {
     .map(([pkg, last]) => ({ pkg, name: nameOf(pkg), last }))
     .sort((a, b) => (a.last < b.last ? 1 : -1));
   const g = origins.find((o) => o.pkg === GARMIN_PACKAGE);
-  return { available: true, needsUpdate: false, permission: true, garmin: g ? { last: g.last } : null, origins };
+  return { available: true, needsUpdate: false, permission: true, garmin: g ? { last: g.last } : null, origins, background: has('BackgroundAccessPermission') };
 }
 
 export async function requestHealthPermission() {
   await initialize();
-  await requestPermission(PERMISSIONS);
+  await requestPermission((await backgroundSupported()) ? [...PERMISSIONS, BACKGROUND] : PERMISSIONS);
 }
 
 export async function openGarminConnect() {

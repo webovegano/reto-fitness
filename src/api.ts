@@ -7,7 +7,10 @@ export const isConfigured = () => /^https?:\/\//.test(SUPABASE_URL) && SUPABASE_
 
 export type Metric = 'calories' | 'run_km' | 'bike_km' | 'effort';
 export type Sex = 'm' | 'f';
-export type Device = 'android_garmin' | 'iphone_garmin' | 'iphone_applewatch' | 'other';
+export type Device = 'android' | 'iphone' | 'other' | 'android_garmin' | 'iphone_garmin' | 'iphone_applewatch';
+export type Mode = 'total' | 'goal';
+export type Emoji = '🔥' | '💪' | '😂' | '👏' | '😮';
+export const EMOJIS: Emoji[] = ['🔥', '💪', '😂', '👏', '😮'];
 
 export interface Profile {
   id: string;
@@ -17,6 +20,7 @@ export interface Profile {
   birth_year: number;
   weight_kg: number;
   resting_hr: number;
+  resting_hr_auto: boolean;
   max_hr: number | null;
   max_hr_used: number;
   device: Device;
@@ -30,15 +34,20 @@ export interface Challenge {
   code: string;
   name: string;
   metric: Metric;
+  mode: Mode;
   starts_on: string;
   ends_on: string;
   members: number;
+  my_goal?: number | null;
 }
 
 export interface BoardRow {
   player_id: string;
   name: string;
   value: number;
+  goal: number | null;
+  pct: number;
+  rank: number;
   activities: number;
   estimated: boolean;
   last_sync_at: string | null;
@@ -48,10 +57,15 @@ export interface BoardRow {
 export interface Board {
   challenge: Challenge;
   today: string;
+  my_goal: number | null;
   rows: BoardRow[];
   daily: { day: string; player_id: string; value: number }[];
   recent: {
+    id: number;
     name: string;
+    is_me: boolean;
+    reactions: Partial<Record<Emoji, number>>;
+    mine: Emoji[];
     sport: 'run' | 'bike' | 'other';
     started_at: string;
     duration_min: number;
@@ -60,6 +74,28 @@ export interface Board {
     trimp: number;
     value: number;
   }[];
+  stats: {
+    total: number;
+    workouts: number;
+    minutes: number;
+    best: { name: string; value: number; sport: string; started_at: string } | null;
+    most_days: { name: string; days: number } | null;
+  };
+}
+
+export interface AppNotification {
+  id: number;
+  kind: 'passed' | 'reaction' | string;
+  title: string;
+  body: string;
+  data: { code?: string; activity_id?: number } | null;
+  created_at: string;
+  read: boolean;
+}
+
+export interface PublicConfig {
+  shortcut_url?: string;
+  vapid_public?: string;
 }
 
 export interface Activity {
@@ -129,27 +165,44 @@ export const api = {
   me: (token: string) => rpc<Profile>('get_me', { p_token: token }),
   updateMe: (token: string, p: {
     name: string; sex: Sex; birth_year: number; weight_kg: number;
-    resting_hr: number; max_hr: number | null; device: Device;
+    resting_hr: number; max_hr: number | null; device: Device; resting_hr_auto: boolean;
   }) =>
     rpc<Profile>('update_me', {
       p_token: token, p_name: p.name, p_sex: p.sex, p_birth_year: p.birth_year,
       p_weight_kg: p.weight_kg, p_resting_hr: p.resting_hr, p_max_hr: p.max_hr, p_device: p.device,
+      p_resting_auto: p.resting_hr_auto,
     }),
-  ingest: (token: string, activities: IngestActivity[]) =>
-    rpc<{ inserted: number; updated: number; skipped: number }>('ingest', {
-      p_token: token, p_activities: activities,
+  ingest: (token: string, activities: IngestActivity[], restingHr?: number | null) =>
+    rpc<{ inserted: number; updated: number; skipped: number; resting_hr: number }>('ingest', {
+      p_token: token, p_activities: activities, p_resting_hr: restingHr ?? null,
     }),
   myActivities: (token: string, limit = 30) =>
     rpc<Activity[]>('my_activities', { p_token: token, p_limit: limit }),
   deleteActivity: (token: string, id: number) =>
     rpc<boolean>('delete_activity', { p_token: token, p_id: id }),
   myChallenges: (token: string) => rpc<Challenge[]>('my_challenges', { p_token: token }),
-  createChallenge: (token: string, name: string, metric: Metric, startsOn: string, endsOn: string) =>
+  createChallenge: (token: string, name: string, metric: Metric, startsOn: string, endsOn: string,
+    mode: Mode = 'total', goal: number | null = null) =>
     rpc<Challenge>('create_challenge', {
       p_token: token, p_name: name, p_metric: metric, p_starts_on: startsOn, p_ends_on: endsOn,
+      p_mode: mode, p_goal: goal,
     }),
-  joinChallenge: (token: string, code: string) =>
-    rpc<Challenge>('join_challenge', { p_token: token, p_code: code }),
+  preview: (code: string) => rpc<Challenge>('challenge_preview', { p_code: code }),
+  joinChallenge: (token: string, code: string, goal: number | null = null) =>
+    rpc<Challenge>('join_challenge', { p_token: token, p_code: code, p_goal: goal }),
+  setGoal: (token: string, code: string, goal: number) =>
+    rpc<boolean>('set_goal', { p_token: token, p_code: code, p_goal: goal }),
+  react: (token: string, activityId: number, emoji: Emoji) =>
+    rpc<Partial<Record<Emoji, number>>>('react', { p_token: token, p_activity_id: activityId, p_emoji: emoji }),
+  notifications: (token: string, afterId = 0, limit = 20) =>
+    rpc<AppNotification[]>('my_notifications', { p_token: token, p_after_id: afterId, p_limit: limit }),
+  markRead: (token: string, upToId: number) =>
+    rpc<number>('mark_notifications_read', { p_token: token, p_up_to_id: upToId }),
+  config: () => rpc<PublicConfig>('get_public_config', {}),
+  setShortcutUrl: (token: string, url: string) =>
+    rpc<PublicConfig>('set_shortcut_url', { p_token: token, p_url: url }),
+  savePush: (token: string, endpoint: string, p256dh: string, auth: string) =>
+    rpc<boolean>('save_push_subscription', { p_token: token, p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth }),
   leaveChallenge: (token: string, code: string) =>
     rpc<boolean>('leave_challenge', { p_token: token, p_code: code }),
   board: (token: string, code: string) =>
