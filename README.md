@@ -16,7 +16,7 @@ Un solo código que corre como **app nativa de Android** (lee Garmin vía Health
 ## 1. Backend en Supabase (5 min)
 
 1. Crea cuenta y proyecto gratis en [supabase.com](https://supabase.com) (región: la más cercana, p. ej. `us-east`).
-2. **SQL Editor → New query**, pega todo `supabase/schema.sql` y dale **Run**. Luego, en otra query, `supabase/v2.sql` → **Run**. Deben terminar sin errores (se pueden repetir).
+2. **SQL Editor → New query**, pega todo `supabase/schema.sql` y dale **Run**. Luego, en otras queries, `supabase/v2.sql` y `supabase/v3.sql` → **Run** (en ese orden). Deben terminar sin errores (se pueden repetir).
 3. **Project Settings → API Keys**: copia la **URL del proyecto** (`https://xxxx.supabase.co`) y la **Publishable key** (`sb_publishable_…`).
    Si tu proyecto solo muestra la `anon` key antigua, también sirve.
 

@@ -14,6 +14,8 @@ import { Onboarding } from './src/screens/Onboarding';
 import { ActivitiesScreen, ProfileScreen } from './src/screens/Profile';
 import { ShortcutScreen } from './src/screens/Shortcut';
 import { ConnectionScreen } from './src/screens/Connection';
+import { DashboardScreen } from './src/screens/Dashboard';
+import { ActivityDetailScreen } from './src/screens/ActivityDetail';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -129,6 +131,12 @@ export default function App() {
         break;
       case 'connection':
         screen = <ConnectionScreen nav={nav} />;
+        break;
+      case 'me':
+        screen = <DashboardScreen profile={profile} nav={nav} />;
+        break;
+      case 'activity':
+        screen = <ActivityDetailScreen key={route.id} id={route.id} profile={profile} nav={nav} />;
         break;
     }
   }
