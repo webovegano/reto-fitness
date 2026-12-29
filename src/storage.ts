@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const TOKEN = 'reto.token';
 const LAST_SYNC = 'reto.lastLocalSync';
 const LAST_NOTIF = 'reto.lastNotifId';
+const HEALTH_EXTRAS = 'reto.healthExtras';
 
 export const storage = {
   getToken: () => AsyncStorage.getItem(TOKEN),
@@ -12,4 +13,7 @@ export const storage = {
   setLastSync: (ms: number) => AsyncStorage.setItem(LAST_SYNC, String(ms)),
   getLastNotif: async () => Number((await AsyncStorage.getItem(LAST_NOTIF)) ?? 0),
   setLastNotif: (id: number) => AsyncStorage.setItem(LAST_NOTIF, String(id)),
+  // Sueño, HRV, VO2 máx, peso y % de grasa: solo si la persona los activa (solo ella los ve)
+  getHealthExtras: async () => (await AsyncStorage.getItem(HEALTH_EXTRAS)) === '1',
+  setHealthExtras: (on: boolean) => AsyncStorage.setItem(HEALTH_EXTRAS, on ? '1' : '0'),
 };

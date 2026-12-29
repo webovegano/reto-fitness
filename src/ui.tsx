@@ -11,7 +11,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
-import type { Metric } from './api';
+import type { GoalMetric, Metric, Sport } from './api';
 import { useScrollToInput } from './KeyboardScroll';
 
 export const C = {
@@ -37,7 +37,42 @@ export const METRICS: Record<Metric, { label: string; short: string; unit: strin
   run_km: { label: 'Kilómetros corriendo', short: 'Km corriendo', unit: 'km', decimals: 1, icon: '🏃', help: 'Solo cuentan entrenos de correr (calle o caminadora).' },
   bike_km: { label: 'Kilómetros en bici', short: 'Km en bici', unit: 'km', decimals: 1, icon: '🚴', help: 'Solo cuentan entrenos de bici (calle o fija).' },
   effort: { label: 'Esfuerzo', short: 'Esfuerzo', unit: 'pts', decimals: 0, icon: '💪', help: 'TRIMP: minutos × intensidad según tu ritmo cardíaco, edad y FC en reposo. Justo entre deportes.' },
+  active_min: { label: 'Minutos activos', short: 'Minutos', unit: 'min', decimals: 0, icon: '⏱️', help: 'Cuenta cualquier entreno: correr, gym, yoga, natación… Ideal para grupos mixtos.' },
+  walk_km: { label: 'Kilómetros caminando', short: 'Km caminando', unit: 'km', decimals: 1, icon: '🚶', help: 'Caminatas y senderismo registrados como entreno.' },
+  steps: { label: 'Pasos', short: 'Pasos', unit: 'pasos', decimals: 0, icon: '👟', help: 'Todos los pasos del día que registra tu reloj, entrenes o no.' },
 };
+
+export const SPORTS: Record<Sport, { icon: string; label: string }> = {
+  run: { icon: '🏃', label: 'Correr' },
+  bike: { icon: '🚴', label: 'Bici' },
+  walk: { icon: '🚶', label: 'Caminar' },
+  hike: { icon: '🥾', label: 'Senderismo' },
+  swim: { icon: '🏊', label: 'Natación' },
+  strength: { icon: '🏋️', label: 'Fuerza' },
+  yoga: { icon: '🧘', label: 'Yoga / Pilates' },
+  hiit: { icon: '🔥', label: 'HIIT / Cardio' },
+  row: { icon: '🚣', label: 'Remo' },
+  elliptical: { icon: '🌀', label: 'Elíptica' },
+  other: { icon: '⚡', label: 'Otro' },
+};
+export const sportIcon = (s: string) => SPORTS[s as Sport]?.icon ?? '⚡';
+export const sportLabel = (s: string) => SPORTS[s as Sport]?.label ?? 'Otro';
+
+export const GOALS: Record<GoalMetric, { label: string; unit: string; icon: string; step: number }> = {
+  workouts: { label: 'Entrenos', unit: '', icon: '✅', step: 1 },
+  active_min: { label: 'Minutos activos', unit: 'min', icon: '⏱️', step: 30 },
+  run_km: { label: 'Km corriendo', unit: 'km', icon: '🏃', step: 5 },
+  bike_km: { label: 'Km en bici', unit: 'km', icon: '🚴', step: 10 },
+  walk_km: { label: 'Km caminando', unit: 'km', icon: '🚶', step: 5 },
+  calories: { label: 'Calorías activas', unit: 'kcal', icon: '🔥', step: 500 },
+  effort: { label: 'Esfuerzo', unit: 'pts', icon: '💪', step: 50 },
+  steps: { label: 'Pasos', unit: 'pasos', icon: '👟', step: 10000 },
+};
+
+export function fmtNum(v: number | null | undefined, decimals = 0) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+  return Number(v).toLocaleString('es-MX', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
 
 export function fmtValue(v: number, metric: Metric) {
   const m = METRICS[metric];

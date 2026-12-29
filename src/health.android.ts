@@ -17,7 +17,8 @@ import {
 import type { BackgroundAccessPermission, Permission } from 'react-native-health-connect';
 import { Linking } from 'react-native';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { api, type IngestActivity } from './api';
+import { api, type IngestActivity, type IngestDaily, type Sport } from './api';
+import { storage } from './storage';
 import type { ConnectionStatus } from './health';
 
 export const healthSupported = true;
@@ -35,7 +36,21 @@ const PERMISSIONS: Permission[] = [
   { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
   { accessType: 'read', recordType: 'TotalCaloriesBurned' },
   { accessType: 'read', recordType: 'RestingHeartRate' },
+  { accessType: 'read', recordType: 'Steps' },
+  { accessType: 'read', recordType: 'ElevationGained' },
+  { accessType: 'read', recordType: 'BasalMetabolicRate' },
 ];
+// Datos personales opcionales (solo los ve cada quien en su dashboard)
+const EXTRA_PERMISSIONS: Permission[] = [
+  { accessType: 'read', recordType: 'SleepSession' },
+  { accessType: 'read', recordType: 'HeartRateVariabilityRmssd' },
+  { accessType: 'read', recordType: 'Vo2Max' },
+  { accessType: 'read', recordType: 'Weight' },
+  { accessType: 'read', recordType: 'BodyFat' },
+];
+async function wantedPermissions() {
+  return (await storage.getHealthExtras()) ? [...PERMISSIONS, ...EXTRA_PERMISSIONS] : PERMISSIONS;
+}
 const BACKGROUND: BackgroundAccessPermission = { accessType: 'read', recordType: 'BackgroundAccessPermission' };
 
 async function backgroundSupported() {
@@ -55,12 +70,22 @@ export async function hasBackgroundAccess() {
   }
 }
 
-const RUN_TYPES: number[] = [ExerciseType.RUNNING, ExerciseType.RUNNING_TREADMILL];
-const BIKE_TYPES: number[] = [ExerciseType.BIKING, ExerciseType.BIKING_STATIONARY];
+const E = ExerciseType;
+const SPORT_BY_TYPE: [Sport, number[]][] = [
+  ['run', [E.RUNNING, E.RUNNING_TREADMILL]],
+  ['bike', [E.BIKING, E.BIKING_STATIONARY]],
+  ['walk', [E.WALKING]],
+  ['hike', [E.HIKING]],
+  ['swim', [E.SWIMMING_POOL, E.SWIMMING_OPEN_WATER]],
+  ['strength', [E.STRENGTH_TRAINING, E.WEIGHTLIFTING, E.CALISTHENICS]],
+  ['yoga', [E.YOGA, E.PILATES]],
+  ['hiit', [E.HIGH_INTENSITY_INTERVAL_TRAINING, E.BOOT_CAMP, E.EXERCISE_CLASS, E.DANCING]],
+  ['row', [E.ROWING, E.ROWING_MACHINE]],
+  ['elliptical', [E.ELLIPTICAL, E.STAIR_CLIMBING, E.STAIR_CLIMBING_MACHINE]],
+];
 
-function sportOf(exerciseType: number): 'run' | 'bike' | 'other' {
-  if (RUN_TYPES.includes(exerciseType)) return 'run';
-  if (BIKE_TYPES.includes(exerciseType)) return 'bike';
+function sportOf(exerciseType: number): Sport {
+  for (const [sport, types] of SPORT_BY_TYPE) if ((types as number[]).includes(exerciseType)) return sport;
   return 'other';
 }
 
@@ -87,12 +112,13 @@ async function ensureReady(interactive = true) {
   const granted = await getGrantedPermissions();
   const has = (t: string) => granted.some((g) => g.recordType === t && g.accessType === 'read');
   const wantBg = (await backgroundSupported()) && !has('BackgroundAccessPermission');
-  if (!PERMISSIONS.every((p) => has(p.recordType)) || wantBg) {
+  const wanted = await wantedPermissions();
+  if (!wanted.every((p) => has(p.recordType)) || wantBg) {
     if (!interactive) {
       if (!has('ExerciseSession')) throw new Error('Sin permiso de Health Connect.');
       return;
     }
-    const after = await requestPermission(wantBg ? [...PERMISSIONS, BACKGROUND] : PERMISSIONS);
+    const after = await requestPermission(wantBg ? [...wanted, BACKGROUND] : wanted);
     if (!after.some((g) => g.recordType === 'ExerciseSession') && !has('ExerciseSession')) {
       throw new Error('Sin permiso para leer entrenamientos. Dale acceso en Health Connect.');
     }
@@ -114,9 +140,109 @@ async function restingHr(): Promise<number | null> {
   }
 }
 
+const pad = (n: number) => String(n).padStart(2, '0');
+const localDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+// Resumen por día (hora local): pasos, calorías activas y en reposo, elevación y, si están activados, sueño,
+// HRV, VO2 máx, peso y % de grasa. Cada lectura va en su try: si falta un permiso, lo demás sigue.
+async function dailyStats(days: number): Promise<IngestDaily[]> {
+  const extras = await storage.getHealthExtras();
+  const out: Record<string, IngestDaily> = {};
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  for (let i = 0; i < days; i++) {
+    const start = new Date(today.getTime() - i * 86400000);
+    const end = i === 0 ? new Date() : new Date(start.getTime() + 86400000);
+    const f = { operator: 'between' as const, startTime: start.toISOString(), endTime: end.toISOString() };
+    const day: IngestDaily = { date: localDay(start) };
+    try {
+      day.steps = (await aggregateRecord({ recordType: 'Steps', timeRangeFilter: f })).COUNT_TOTAL || undefined;
+    } catch {}
+    let active = 0;
+    let total = 0;
+    try {
+      active = (await aggregateRecord({ recordType: 'ActiveCaloriesBurned', timeRangeFilter: f })).ACTIVE_CALORIES_TOTAL?.inKilocalories ?? 0;
+    } catch {}
+    try {
+      total = (await aggregateRecord({ recordType: 'TotalCaloriesBurned', timeRangeFilter: f })).ENERGY_TOTAL?.inKilocalories ?? 0;
+    } catch {}
+    let resting = total > active ? total - active : 0;
+    if (!resting) {
+      try {
+        resting = (await aggregateRecord({ recordType: 'BasalMetabolicRate', timeRangeFilter: f })).BASAL_CALORIES_TOTAL?.inKilocalories ?? 0;
+      } catch {}
+    }
+    if (active) day.active_kcal = Math.round(active);
+    if (resting) day.resting_kcal = Math.round(resting);
+    try {
+      const el = (await aggregateRecord({ recordType: 'ElevationGained', timeRangeFilter: f })).ELEVATION_GAINED_TOTAL?.inMeters;
+      if (el) day.elevation_m = Math.round(el);
+    } catch {}
+    out[day.date] = day;
+  }
+
+  const range = {
+    operator: 'between' as const,
+    startTime: new Date(today.getTime() - (days - 1) * 86400000).toISOString(),
+    endTime: new Date().toISOString(),
+  };
+  const dayOf = (iso: string) => localDay(new Date(iso));
+  const put = (iso: string, k: keyof IngestDaily, v: number) => {
+    const d = dayOf(iso);
+    if (out[d]) (out[d] as unknown as Record<string, number>)[k] = v;
+  };
+  try {
+    const r = await readRecords('RestingHeartRate', { timeRangeFilter: range });
+    r.records.forEach((x) => put(x.time, 'resting_hr', x.beatsPerMinute));
+  } catch {}
+  if (extras) {
+    try {
+      // Sueño: se asigna al día en que despiertas; solo cuenta el tiempo dormido (sin "despierto")
+      const sr = { ...range, startTime: new Date(today.getTime() - days * 86400000).toISOString() };
+      const r = await readRecords('SleepSession', { timeRangeFilter: sr });
+      const mins: Record<string, number> = {};
+      for (const sess of r.records) {
+        let m = 0;
+        if (sess.stages?.length) {
+          for (const st of sess.stages) {
+            if (st.stage === 1 || st.stage === 3) continue; // AWAKE, OUT_OF_BED
+            m += (Date.parse(st.endTime) - Date.parse(st.startTime)) / 60000;
+          }
+        } else m = (Date.parse(sess.endTime) - Date.parse(sess.startTime)) / 60000;
+        const d = dayOf(sess.endTime);
+        mins[d] = (mins[d] ?? 0) + m;
+      }
+      Object.entries(mins).forEach(([d, m]) => out[d] && (out[d].sleep_min = Math.round(m)));
+    } catch {}
+    try {
+      const r = await readRecords('HeartRateVariabilityRmssd', { timeRangeFilter: range });
+      const acc: Record<string, number[]> = {};
+      r.records.forEach((x) => (acc[dayOf(x.time)] ??= []).push(x.heartRateVariabilityMillis));
+      Object.entries(acc).forEach(([d, v]) => out[d] && (out[d].hrv_ms = Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10));
+    } catch {}
+    try {
+      const r = await readRecords('Vo2Max', { timeRangeFilter: range });
+      r.records.forEach((x) => put(x.time, 'vo2max', Math.round(x.vo2MillilitersPerMinuteKilogram * 10) / 10));
+    } catch {}
+    try {
+      const r = await readRecords('Weight', { timeRangeFilter: range });
+      r.records.forEach((x) => put(x.time, 'weight_kg', Math.round(x.weight.inKilograms * 10) / 10));
+    } catch {}
+    try {
+      const r = await readRecords('BodyFat', { timeRangeFilter: range });
+      r.records.forEach((x) => put(x.time, 'body_fat', Math.round(x.percentage * 10) / 10));
+    } catch {}
+  }
+  return Object.values(out);
+}
+
 export async function syncHealth(token: string, days = 30, interactive = true): Promise<SyncResult> {
   await ensureReady(interactive);
   const rest = await restingHr();
+  let daily: IngestDaily[] = [];
+  try {
+    daily = await dailyStats(interactive ? 14 : 3);
+  } catch {}
 
   const end = new Date();
   const start = new Date(end.getTime() - days * 86400000);
@@ -187,11 +313,11 @@ export async function syncHealth(token: string, days = 30, interactive = true): 
   let inserted = 0;
   let updated = 0;
   for (let i = 0; i < payload.length; i += 10) {
-    const r = await api.ingest(token, payload.slice(i, i + 10), i === 0 ? rest : null);
+    const r = await api.ingest(token, payload.slice(i, i + 10), i === 0 ? rest : null, i === 0 ? daily : null);
     inserted += r.inserted;
     updated += r.updated;
   }
-  if (payload.length === 0) await api.ingest(token, [], rest); // marca la hora de la última sincronización
+  if (payload.length === 0) await api.ingest(token, [], rest, daily); // también marca la hora de sincronización
   return { found: sessions.length, inserted, updated };
 }
 
@@ -250,7 +376,8 @@ export async function checkConnection(days = 14): Promise<ConnectionStatus> {
 
 export async function requestHealthPermission() {
   await initialize();
-  await requestPermission((await backgroundSupported()) ? [...PERMISSIONS, BACKGROUND] : PERMISSIONS);
+  const wanted = await wantedPermissions();
+  await requestPermission((await backgroundSupported()) ? [...wanted, BACKGROUND] : wanted);
 }
 
 export async function openGarminConnect() {

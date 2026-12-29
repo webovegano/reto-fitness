@@ -21,8 +21,9 @@ export function KeyboardScroll({ children, onScroll, ...props }: ScrollViewProps
   const focused = useRef<Measurable | null>(null);
 
   const ensureVisible = useCallback(() => {
+    if (Platform.OS === 'web') return; // el navegador ya recorre solo al campo enfocado
     const node = focused.current;
-    const kb = Keyboard.metrics();
+    const kb = Keyboard.metrics?.();
     if (!node || !kb) return;
     node.measureInWindow((_x, y, _w, h) => {
       const overlap = y + h + MARGIN - kb.screenY;

@@ -5,7 +5,9 @@ export const RPC_INGEST_URL = `${SUPABASE_URL}/rest/v1/rpc/ingest`;
 
 export const isConfigured = () => /^https?:\/\//.test(SUPABASE_URL) && SUPABASE_ANON_KEY.length > 20;
 
-export type Metric = 'calories' | 'run_km' | 'bike_km' | 'effort';
+export type Metric = 'calories' | 'run_km' | 'bike_km' | 'effort' | 'walk_km' | 'active_min' | 'steps';
+export type Sport = 'run' | 'bike' | 'walk' | 'hike' | 'swim' | 'strength' | 'yoga' | 'hiit' | 'row' | 'elliptical' | 'other';
+export type GoalMetric = 'workouts' | 'active_min' | 'run_km' | 'bike_km' | 'walk_km' | 'calories' | 'effort' | 'steps';
 export type Sex = 'm' | 'f';
 export type Device = 'android' | 'iphone' | 'other' | 'android_garmin' | 'iphone_garmin' | 'iphone_applewatch';
 export type Mode = 'total' | 'goal';
@@ -66,7 +68,7 @@ export interface Board {
     is_me: boolean;
     reactions: Partial<Record<Emoji, number>>;
     mine: Emoji[];
-    sport: 'run' | 'bike' | 'other';
+    sport: Sport;
     started_at: string;
     duration_min: number;
     distance_km: number;
@@ -93,6 +95,69 @@ export interface AppNotification {
   read: boolean;
 }
 
+export interface IngestDaily {
+  date: string; // YYYY-MM-DD (hora local)
+  steps?: number;
+  active_kcal?: number;
+  resting_kcal?: number;
+  elevation_m?: number;
+  sleep_min?: number;
+  hrv_ms?: number;
+  resting_hr?: number;
+  vo2max?: number;
+  weight_kg?: number;
+  body_fat?: number;
+}
+
+export type Totals = Record<GoalMetric, number>;
+
+export interface Dashboard {
+  today: string;
+  week_start: string;
+  week: Totals;
+  prev_week: Totals;
+  goals: Partial<Record<GoalMetric, number>>;
+  streak: number;
+  day: { steps: number | null; active_kcal: number | null; resting_kcal: number | null; sleep_min: number | null;
+         hrv_ms: number | null; resting_hr: number | null; elevation_m: number | null };
+  latest: { vo2max: number | null; weight_kg: number | null; body_fat: number | null };
+  weeks: (Totals & { week: string })[];
+  health: { day: string; steps: number | null; sleep_min: number | null; hrv_ms: number | null; resting_hr: number | null;
+            vo2max: number | null; weight_kg: number | null; active_kcal: number | null; resting_kcal: number | null }[];
+  sports: { sport: Sport; n: number; minutes: number }[];
+  records: {
+    longest_run: { id: number; value: number; at: string } | null;
+    best_pace: { id: number; value: number; km: number; at: string } | null;
+    longest_ride: { id: number; value: number; at: string } | null;
+    top_effort: { id: number; value: number; sport: Sport; at: string } | null;
+    most_steps: { value: number; at: string } | null;
+  };
+  recent: { id: number; sport: Sport; started_at: string; duration_min: number; distance_km: number;
+            calories: number; trimp: number; hr_avg: number | null }[];
+}
+
+export interface ActivityDetail {
+  id: number;
+  name: string;
+  is_me: boolean;
+  sport: Sport;
+  sport_raw: string | null;
+  source: string;
+  started_at: string;
+  ended_at: string;
+  duration_min: number;
+  distance_km: number;
+  calories: number;
+  trimp: number;
+  trimp_estimated: boolean;
+  hr_avg: number | null;
+  hr_max: number | null;
+  hr: number[];
+  max_hr_used: number;
+  resting_hr: number;
+  reactions: Partial<Record<Emoji, number>>;
+}
+
 export interface PublicConfig {
   shortcut_url?: string;
   vapid_public?: string;
@@ -100,7 +165,7 @@ export interface PublicConfig {
 
 export interface Activity {
   id: number;
-  sport: 'run' | 'bike' | 'other';
+  sport: Sport;
   sport_raw: string | null;
   source: string;
   started_at: string;
@@ -172,10 +237,14 @@ export const api = {
       p_weight_kg: p.weight_kg, p_resting_hr: p.resting_hr, p_max_hr: p.max_hr, p_device: p.device,
       p_resting_auto: p.resting_hr_auto,
     }),
-  ingest: (token: string, activities: IngestActivity[], restingHr?: number | null) =>
-    rpc<{ inserted: number; updated: number; skipped: number; resting_hr: number }>('ingest', {
-      p_token: token, p_activities: activities, p_resting_hr: restingHr ?? null,
+  ingest: (token: string, activities: IngestActivity[], restingHr?: number | null, daily?: IngestDaily[] | null) =>
+    rpc<{ inserted: number; updated: number; skipped: number; resting_hr: number; days: number }>('ingest', {
+      p_token: token, p_activities: activities, p_resting_hr: restingHr ?? null, p_daily: daily ?? null,
     }),
+  dashboard: (token: string, weeks = 12) => rpc<Dashboard>('my_dashboard', { p_token: token, p_weeks: weeks }),
+  setMyGoals: (token: string, goals: Partial<Record<GoalMetric, number | null>>) =>
+    rpc<Partial<Record<GoalMetric, number>>>('set_my_goals', { p_token: token, p_goals: goals }),
+  activityDetail: (token: string, id: number) => rpc<ActivityDetail>('activity_detail', { p_token: token, p_id: id }),
   myActivities: (token: string, limit = 30) =>
     rpc<Activity[]>('my_activities', { p_token: token, p_limit: limit }),
   deleteActivity: (token: string, id: number) =>
