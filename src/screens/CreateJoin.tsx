@@ -22,7 +22,8 @@ const num = (t: string) => Number(t.replace(',', '.'));
 export function goalHint(metric: Metric, days: number) {
   const m = METRICS[metric];
   const weeks = Math.max(1, Math.round(days / 7));
-  const ex = metric === 'calories' ? 1500 * weeks : metric === 'effort' ? 300 * weeks : metric === 'run_km' ? 15 * weeks : 50 * weeks;
+  const per: Record<Metric, number> = { calories: 1500, effort: 300, run_km: 15, bike_km: 50, walk_km: 15, active_min: 150, steps: 60000 };
+  const ex = per[metric] * weeks;
   return `Tu meta para todo el reto, en ${m.unit}. Ej.: ${ex} ${m.unit}. Gana quien llegue a un mayor % de su propia meta.`;
 }
 

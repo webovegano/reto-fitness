@@ -6,11 +6,10 @@ import { ago, challengeStatus, dateTime, range } from '../dates';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { confirm, copy, shareText } from '../platform';
 import { shareCard } from '../shareCard';
-import { Button, C, Card, ErrorText, Field, Header, Loading, METRICS, PLAYER_COLORS, Screen, fmtValue, s } from '../ui';
+import { Button, C, Card, ErrorText, Field, Header, Loading, METRICS, PLAYER_COLORS, Screen, fmtValue, s, sportIcon } from '../ui';
 import type { Nav } from '../nav';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
-const SPORT_ICON = { run: '🏃', bike: '🚴', other: '🏋️' } as const;
 
 export function ChallengeScreen({ code, profile, nav }: { code: string; profile: Profile; nav: Nav }) {
   const [board, setBoard] = useState<Board | null>(null);
@@ -232,8 +231,8 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
             <Text style={s.h2}>Últimos entrenos</Text>
             {board.recent.map((a, i) => (
               <View key={a.id} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Text style={{ fontSize: 20 }}>{SPORT_ICON[a.sport]}</Text>
+                <Pressable onPress={() => nav.push({ name: 'activity', id: a.id })} style={{ flexDirection: 'row', gap: 10 }}>
+                  <Text style={{ fontSize: 20 }}>{sportIcon(a.sport)}</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={s.body}>
                       <Text style={{ fontWeight: '700' }}>{a.name}</Text> · {Math.round(a.duration_min)} min
@@ -241,8 +240,8 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
                     </Text>
                     <Text style={s.dim}>{dateTime(a.started_at)}</Text>
                   </View>
-                  <Text style={[s.body, { color: C.accent, fontWeight: '800' }]}>+{fmtValue(a.value, c.metric)}</Text>
-                </View>
+                  {a.value > 0 ? <Text style={[s.body, { color: C.accent, fontWeight: '800' }]}>+{fmtValue(a.value, c.metric)}</Text> : null}
+                </Pressable>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8, marginLeft: 30 }}>
                   {EMOJIS.map((e) => {
                     const n = a.reactions[e] ?? 0;

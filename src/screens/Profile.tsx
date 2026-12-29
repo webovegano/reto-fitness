@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Platform } from 'react-native';
+import { requestHealthPermission } from '../health';
+import { storage } from '../storage';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { api, type Activity, type Profile } from '../api';
 import { dateTime } from '../dates';
 import { confirm, copy, notify } from '../platform';
-import { Button, C, Card, ErrorText, Header, Loading, Screen, s } from '../ui';
+import { Button, C, Card, Chips, ErrorText, Header, Loading, Screen, s, sportIcon, sportLabel } from '../ui';
 import type { Nav } from '../nav';
 import { ProfileForm } from './ProfileForm';
 import { AlertsCard } from './AlertsCard';
@@ -30,6 +33,7 @@ export function ProfileScreen({
         </Card>
 
         <AlertsCard token={profile.token} showWhenOn />
+        <HealthExtrasCard />
 
         <Card>
           <Text style={s.h2}>Código personal</Text>
@@ -59,7 +63,6 @@ export function ProfileScreen({
   );
 }
 
-const SPORT = { run: '🏃 Correr', bike: '🚴 Bici', other: '🏋️ Otro' } as const;
 
 export function ActivitiesScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
   const [list, setList] = useState<Activity[] | null>(null);
@@ -88,9 +91,10 @@ export function ActivitiesScreen({ profile, nav }: { profile: Profile; nav: Nav 
           </Card>
         ) : null}
         {list?.map((a) => (
-          <Card key={a.id}>
+          <Pressable key={a.id} onPress={() => nav.push({ name: 'activity', id: a.id })}>
+          <Card>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={[s.body, { fontWeight: '800' }]}>{SPORT[a.sport]}</Text>
+              <Text style={[s.body, { fontWeight: '800' }]}>{sportIcon(a.sport)} {sportLabel(a.sport)}</Text>
               <Text style={s.dim}>{dateTime(a.started_at)}</Text>
             </View>
             <Text style={[s.body, { marginTop: 6 }]}>
@@ -111,8 +115,46 @@ export function ActivitiesScreen({ profile, nav }: { profile: Profile; nav: Nav 
               <Text style={{ color: C.danger, fontSize: 13 }}>Borrar</Text>
             </Pressable>
           </Card>
+          </Pressable>
         ))}
       </ScrollView>
     </Screen>
+  );
+}
+
+// Sueño, HRV, VO2 máx, peso y % de grasa: opcionales y solo visibles para cada quien
+function HealthExtrasCard() {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    storage.getHealthExtras().then(setOn);
+  }, []);
+  if (on === null) return null;
+  return (
+    <Card>
+      <Text style={s.h2}>Datos de salud personales</Text>
+      <Text style={[s.dim, { marginBottom: 12 }]}>
+        Sueño, HRV, VO₂ máx, peso y % de grasa en tu dashboard «Mi avance». Solo tú los ves; nunca aparecen en los retos.
+      </Text>
+      <Chips
+        value={on ? 'on' : 'off'}
+        onChange={async (v) => {
+          const next = v === 'on';
+          setOn(next);
+          await storage.setHealthExtras(next);
+          if (next && Platform.OS === 'android') {
+            try {
+              await requestHealthPermission();
+            } catch {}
+          }
+        }}
+        options={[
+          { value: 'off', label: 'No leerlos' },
+          { value: 'on', label: 'Sí, leerlos' },
+        ]}
+      />
+      {on && Platform.OS !== 'android' ? (
+        <Text style={s.hint}>En iPhone agrega al Atajo el bloque opcional «Datos del día» (ver Atajo de iPhone).</Text>
+      ) : null}
+    </Card>
   );
 }

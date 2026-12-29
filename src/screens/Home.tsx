@@ -137,6 +137,19 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
           </Card>
         ) : null}
 
+        <Pressable onPress={() => nav.push({ name: 'me' })}>
+          <Card style={{ borderColor: C.accent }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Text style={{ fontSize: 30 }}>📊</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.body, { fontWeight: '800', fontSize: 17 }]}>Mi avance</Text>
+                <Text style={s.dim}>Metas, semana, tendencias, récords y quema del día</Text>
+              </View>
+              <Text style={{ color: C.accent, fontSize: 24 }}>›</Text>
+            </View>
+          </Card>
+        </Pressable>
+
         <AlertsCard token={profile.token} />
 
         <Card>

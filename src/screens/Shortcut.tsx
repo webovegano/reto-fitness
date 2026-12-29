@@ -133,12 +133,18 @@ export function ShortcutScreen({ profile, nav }: { profile: Profile; nav: Nav })
           <Step n={10} title="FC en reposo (fuera del repetir)">
             <P><B>Buscar muestras de Salud</B>: Tipo <B>Frecuencia cardíaca en reposo</B>, últimos 7 días → Valor → <B>Calcular estadísticas: Promedio</B> → variable «Reposo».</P>
           </Step>
-          <Step n={11} title="Mandar al reto">
+          <Step n={11} title="Datos del día (fuera del repetir)">
+            <P>Para pasos y quema total. Con <B>Buscar muestras de Salud</B> de hoy («Fecha de inicio · es hoy») → Valor → <B>Calcular estadísticas: Suma</B>:</P>
+            <P>• <B>Pasos</B> → «Pasos» · <B>Energía activa</B> → «ActHoy» · <B>Energía en reposo</B> → «RepHoy»</P>
+            <P>Opcional (solo tú lo ves): <B>Variabilidad de la frecuencia cardíaca</B> → Promedio → «HRV» · <B>VO₂ máx</B> y <B>Peso</B> → la más reciente (límite 1).</P>
+            <P><B>Formatear fecha</B>: Fecha actual, formato personalizado <B>yyyy-MM-dd</B> → «Hoy». Luego <B>Diccionario</B> con date → Hoy, steps → Pasos, active_kcal → ActHoy, resting_kcal → RepHoy (y hrv_ms, vo2max, weight_kg si los agregaste). <B>Lista</B> con ese diccionario → variable «Dia».</P>
+          </Step>
+          <Step n={12} title="Mandar al reto">
             <P><B>Obtener contenido de URL</B>: la URL de arriba. Método <B>POST</B>.</P>
             <P>Encabezados: <B>apikey</B> = la llave · <B>Content-Type</B> = application/json. (No agregues «Authorization».)</P>
-            <P>Cuerpo <B>JSON</B>: <B>p_token</B> (Texto) = Codigo · <B>p_activities</B> (Arreglo) = Resultados de repetición · <B>p_resting_hr</B> (Número) = Reposo.</P>
+            <P>Cuerpo <B>JSON</B>: <B>p_token</B> (Texto) = Codigo · <B>p_activities</B> (Arreglo) = Resultados de repetición · <B>p_resting_hr</B> (Número) = Reposo · <B>p_daily</B> (Arreglo) = Dia.</P>
           </Step>
-          <Step n={12} title="Probar">
+          <Step n={13} title="Probar">
             <P>Toca ▶. La primera vez pide permiso a Salud: permite todo. Debe responder algo como {'{"inserted": 2 ...}'}. Revisa «Mis entrenos» en esta app.</P>
           </Step>
         </Card>
