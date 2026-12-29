@@ -1,9 +1,10 @@
-import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { RPC_INGEST_URL, SUPABASE_ANON_KEY, type Profile } from '../api';
+import React, { useEffect, useState } from 'react';
+import { Linking, Pressable, Text, View } from 'react-native';
+import { KeyboardScroll } from '../KeyboardScroll';
+import { RPC_INGEST_URL, SUPABASE_ANON_KEY, api, type Profile } from '../api';
 import { ago } from '../dates';
 import { copy } from '../platform';
-import { C, Card, Header, Screen, s } from '../ui';
+import { Button, C, Card, ErrorText, Field, Header, Screen, s } from '../ui';
 import type { Nav } from '../nav';
 
 function CopyRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
@@ -37,21 +38,53 @@ const B = ({ children }: { children: React.ReactNode }) => <Text style={{ fontWe
 const P = ({ children }: { children: React.ReactNode }) => <Text style={[s.dim, { marginBottom: 4 }]}>{children}</Text>;
 
 export function ShortcutScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
+  const [link, setLink] = useState<string | null | undefined>(undefined);
+  const [manual, setManual] = useState(false);
+  const [newLink, setNewLink] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    api.config().then((c) => setLink(c.shortcut_url ?? null)).catch(() => setLink(null));
+  }, []);
+  const showManual = manual || link === null;
+
   return (
     <Screen>
       <Header title="Atajo de iPhone" onBack={nav.back} />
-      <ScrollView contentContainerStyle={s.content}>
+      <KeyboardScroll contentContainerStyle={s.content}>
         <Card style={profile.last_sync_at ? { borderColor: C.accent } : undefined}>
           <Text style={s.body}>
             {profile.last_sync_at
               ? `✅ Tu Atajo ya está mandando datos (última vez ${ago(profile.last_sync_at)}).`
-              : 'El Atajo lee tus entrenos de la app Salud y los manda al reto. Se arma una vez (≈10 min) y luego corre solo.'}
-          </Text>
-          <Text style={[s.hint, { marginTop: 8 }]}>
-            ¿Alguien del grupo ya lo armó? Pídele el enlace de iCloud: al instalarlo solo pegas tu código personal.
+              : 'El Atajo lee tus entrenos de la app Salud y los manda al reto. Se instala una vez y luego corre solo.'}
           </Text>
         </Card>
 
+        {link ? (
+          <Card style={{ borderColor: C.accent }}>
+            <Text style={s.h2}>Instálalo en 3 toques</Text>
+            <Step n={1} title="Copia tu código personal">
+              <Button title="Copiar mi código" kind="ghost" onPress={() => copy(profile.token, 'Código copiado')} />
+            </Step>
+            <Step n={2} title="Instala el Atajo">
+              <P>Se abre en la app Atajos → <B>Agregar atajo</B>. Cuando te pregunte, <B>pega tu código</B>.</P>
+              <Button title="Instalar Atajo «Reto Fitness»" onPress={() => Linking.openURL(link)} />
+            </Step>
+            <Step n={3} title="Pruébalo y deja que corra solo">
+              <P>Ábrelo una vez y permite el acceso a Salud. Luego crea las automatizaciones de abajo («Que corra solo»).</P>
+            </Step>
+          </Card>
+        ) : null}
+
+        {link && !manual ? (
+          <Pressable onPress={() => setManual(true)} style={{ marginBottom: 12 }}>
+            <Text style={{ color: C.dim }}>▸ Armarlo a mano (si el enlace no funciona)</Text>
+          </Pressable>
+        ) : null}
+
+        {showManual ? (
+        <>
         <Card>
           <Text style={s.h2}>Tus datos para el Atajo</Text>
           <CopyRow label="Código personal" value={profile.token} secret />
@@ -97,15 +130,44 @@ export function ShortcutScreen({ profile, nav }: { profile: Profile; nav: Nav })
             </Text>
             <P>Aquí termina el repetir.</P>
           </Step>
-          <Step n={10} title="Mandar al reto">
+          <Step n={10} title="FC en reposo (fuera del repetir)">
+            <P><B>Buscar muestras de Salud</B>: Tipo <B>Frecuencia cardíaca en reposo</B>, últimos 7 días → Valor → <B>Calcular estadísticas: Promedio</B> → variable «Reposo».</P>
+          </Step>
+          <Step n={11} title="Mandar al reto">
             <P><B>Obtener contenido de URL</B>: la URL de arriba. Método <B>POST</B>.</P>
             <P>Encabezados: <B>apikey</B> = la llave · <B>Content-Type</B> = application/json. (No agregues «Authorization».)</P>
-            <P>Cuerpo <B>JSON</B>: <B>p_token</B> (Texto) = Codigo · <B>p_activities</B> (Arreglo) = Resultados de repetición.</P>
+            <P>Cuerpo <B>JSON</B>: <B>p_token</B> (Texto) = Codigo · <B>p_activities</B> (Arreglo) = Resultados de repetición · <B>p_resting_hr</B> (Número) = Reposo.</P>
           </Step>
-          <Step n={11} title="Probar">
+          <Step n={12} title="Probar">
             <P>Toca ▶. La primera vez pide permiso a Salud: permite todo. Debe responder algo como {'{"inserted": 2 ...}'}. Revisa «Mis entrenos» en esta app.</P>
           </Step>
         </Card>
+
+        <Card>
+          <Text style={s.h2}>Compártelo con el grupo</Text>
+          <P>Abre el atajo «Reto Fitness» → ⓘ (detalles) → <B>Preguntas de importación</B> → agrega una sobre el Texto del paso 1 («Pega tu código personal»). Luego <B>Compartir → Copiar enlace de iCloud</B> y pégalo aquí: a todos les aparecerá el botón de instalar.</P>
+          <Field label="Enlace de iCloud" value={newLink} onChangeText={setNewLink} autoCapitalize="none" autoCorrect={false} placeholder="https://www.icloud.com/shortcuts/…" />
+          <ErrorText>{error}</ErrorText>
+          {saved ? <Text style={[s.dim, { color: C.accent, marginBottom: 8 }]}>✅ Listo, ya está compartido.</Text> : null}
+          <Button
+            title="Compartir enlace con el grupo"
+            kind="ghost"
+            disabled={!newLink.trim()}
+            onPress={async () => {
+              setError(null);
+              try {
+                const cfg = await api.setShortcutUrl(profile.token, newLink.trim());
+                setLink(cfg.shortcut_url ?? null);
+                setSaved(true);
+                setManual(false);
+              } catch (e) {
+                setError((e as Error).message);
+              }
+            }}
+          />
+        </Card>
+        </>
+        ) : null}
 
         <Card>
           <Text style={s.h2}>Que corra solo</Text>
@@ -118,7 +180,7 @@ export function ShortcutScreen({ profile, nav }: { profile: Profile; nav: Nav })
             Si eres de Garmin: en Garmin Connect activa Configuración → Apple Salud.
           </Text>
         </Card>
-      </ScrollView>
+      </KeyboardScroll>
     </Screen>
   );
 }

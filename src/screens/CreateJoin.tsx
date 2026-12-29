@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Text } from 'react-native';
 import { KeyboardScroll } from '../KeyboardScroll';
-import { api, type Metric, type Profile } from '../api';
+import { api, type Challenge, type Metric, type Mode, type Profile } from '../api';
 import { addDays, range, ymd } from '../dates';
 import { Button, Card, Chips, ErrorText, Field, Header, Label, METRICS, Screen, s } from '../ui';
 import type { Nav } from '../nav';
@@ -17,9 +17,20 @@ function startDate(opt: StartOpt) {
   return addDays(now, delta);
 }
 
+const num = (t: string) => Number(t.replace(',', '.'));
+
+export function goalHint(metric: Metric, days: number) {
+  const m = METRICS[metric];
+  const weeks = Math.max(1, Math.round(days / 7));
+  const ex = metric === 'calories' ? 1500 * weeks : metric === 'effort' ? 300 * weeks : metric === 'run_km' ? 15 * weeks : 50 * weeks;
+  return `Tu meta para todo el reto, en ${m.unit}. Ej.: ${ex} ${m.unit}. Gana quien llegue a un mayor % de su propia meta.`;
+}
+
 export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }) {
   const [name, setName] = useState('');
   const [metric, setMetric] = useState<Metric>('effort');
+  const [mode, setMode] = useState<Mode>('total');
+  const [goal, setGoal] = useState('');
   const [start, setStart] = useState<StartOpt>('today');
   const [dur, setDur] = useState<DurOpt>('7');
   const [customDays, setCustomDays] = useState('21');
@@ -35,9 +46,11 @@ export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }
   const create = async () => {
     setError(null);
     if (!name.trim()) return setError('Ponle nombre al reto.');
+    const g = num(goal);
+    if (mode === 'goal' && !(g > 0)) return setError('Pon tu meta personal.');
     setBusy(true);
     try {
-      const c = await api.createChallenge(profile.token, name.trim(), metric, from, to);
+      const c = await api.createChallenge(profile.token, name.trim(), metric, from, to, mode, mode === 'goal' ? g : null);
       nav.replace({ name: 'challenge', code: c.code });
     } catch (e) {
       setError((e as Error).message);
@@ -58,6 +71,32 @@ export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }
             options={(Object.keys(METRICS) as Metric[]).map((k) => ({ value: k, label: `${METRICS[k].icon} ${METRICS[k].short}` }))}
           />
           <Text style={[s.hint, { marginTop: -6, marginBottom: 14 }]}>{METRICS[metric].help}</Text>
+
+          <Label>¿Cómo se gana?</Label>
+          <Chips
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'total', label: '🏆 Quien más acumule' },
+              { value: 'goal', label: '🎯 % de meta personal' },
+            ]}
+          />
+          <Text style={[s.hint, { marginTop: -6, marginBottom: 14 }]}>
+            {mode === 'total'
+              ? 'Gana el número más alto. Ideal si todos tienen un nivel parecido.'
+              : 'Cada quien pone su meta. Gana quien avance más en la suya: así compiten niveles distintos.'}
+          </Text>
+          {mode === 'goal' ? (
+            <Field
+              label={`Tu meta (${METRICS[metric].unit})`}
+              value={goal}
+              onChangeText={setGoal}
+              keyboardType="decimal-pad"
+              maxLength={7}
+              hint={goalHint(metric, days)}
+            />
+          ) : null}
+
           <Label>Empieza</Label>
           <Chips
             value={start}
@@ -93,15 +132,30 @@ export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }
 
 export function JoinChallenge({ profile, nav }: { profile: Profile; nav: Nav }) {
   const [code, setCode] = useState('');
+  const [found, setFound] = useState<Challenge | null>(null);
+  const [goal, setGoal] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const join = async () => {
+  const join = async (g: number | null) => {
+    setBusy(true);
+    try {
+      const c = await api.joinChallenge(profile.token, code, g);
+      nav.replace({ name: 'challenge', code: c.code });
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  const next = async () => {
     setError(null);
     setBusy(true);
     try {
-      const c = await api.joinChallenge(profile.token, code);
-      nav.replace({ name: 'challenge', code: c.code });
+      const c = await api.preview(code);
+      setBusy(false);
+      if (c.mode === 'goal') setFound(c);
+      else await join(null);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -113,18 +167,48 @@ export function JoinChallenge({ profile, nav }: { profile: Profile; nav: Nav }) 
       <Header title="Unirme a un reto" onBack={nav.back} />
       <KeyboardScroll contentContainerStyle={s.content}>
         <Card>
-          <Field
-            label="Código del reto"
-            value={code}
-            onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            maxLength={6}
-            placeholder="ABC123"
-            style={[s.input, { fontSize: 26, letterSpacing: 6, textAlign: 'center', fontWeight: '800' }]}
-          />
-          <ErrorText>{error}</ErrorText>
-          <Button title="Unirme" onPress={join} loading={busy} disabled={code.length !== 6} />
+          {!found ? (
+            <>
+              <Field
+                label="Código del reto"
+                value={code}
+                onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={6}
+                placeholder="ABC123"
+                style={[s.input, { fontSize: 26, letterSpacing: 6, textAlign: 'center', fontWeight: '800' }]}
+              />
+              <ErrorText>{error}</ErrorText>
+              <Button title="Unirme" onPress={next} loading={busy} disabled={code.length !== 6} />
+            </>
+          ) : (
+            <>
+              <Text style={s.h2}>{METRICS[found.metric].icon} {found.name}</Text>
+              <Text style={[s.dim, { marginBottom: 14 }]}>
+                {METRICS[found.metric].label} · {range(found.starts_on, found.ends_on)} · gana quien llegue a mayor % de su meta.
+              </Text>
+              <Field
+                label={`Tu meta (${METRICS[found.metric].unit})`}
+                value={goal}
+                onChangeText={setGoal}
+                keyboardType="decimal-pad"
+                maxLength={7}
+                autoFocus
+                hint="Sé honesto: una meta que te cueste pero que sí puedas lograr."
+              />
+              <ErrorText>{error}</ErrorText>
+              <Button
+                title="Unirme con esta meta"
+                loading={busy}
+                onPress={() => {
+                  const g = num(goal);
+                  if (!(g > 0)) return setError('Pon tu meta.');
+                  join(g);
+                }}
+              />
+            </>
+          )}
         </Card>
       </KeyboardScroll>
     </Screen>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { api, type Challenge, type Profile } from '../api';
+import { api, type AppNotification, type Challenge, type Profile } from '../api';
+import { AlertsCard } from './AlertsCard';
 import { ago, challengeStatus, range } from '../dates';
 import { checkConnection, healthSupported, syncHealth, type ConnectionStatus } from '../health';
 import { isIOSWeb, isStandaloneWeb } from '../platform';
@@ -17,6 +18,18 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
   const [sync, setSync] = useState<{ busy: boolean; msg: string | null; err: string | null }>({ busy: false, msg: null, err: null });
   const didAuto = useRef(false);
   const [conn, setConn] = useState<ConnectionStatus | null>(null);
+  const [news, setNews] = useState<AppNotification[]>([]);
+  const loadNews = useCallback(async () => {
+    try {
+      const all = await api.notifications(profile.token, 0, 15);
+      setNews(all.filter((n) => !n.read));
+      // Ya se vieron aquí: que la tarea en segundo plano no los vuelva a mandar como notificación
+      if (all[0]) {
+        const last = await storage.getLastNotif();
+        if (all[0].id > last) await storage.setLastNotif(all[0].id);
+      }
+    } catch {}
+  }, [profile.token]);
   const refreshConn = useCallback(async () => {
     if (!healthSupported) return;
     try {
@@ -54,6 +67,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
 
   useEffect(() => {
     load();
+    loadNews();
     if (healthSupported && !didAuto.current) {
       didAuto.current = true;
       storage.getLastSync().then((t) => {
@@ -61,11 +75,11 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
         else refreshConn();
       });
     }
-  }, [load, runSync, refreshConn]);
+  }, [load, loadNews, runSync, refreshConn]);
 
   const refresh = async () => {
     setRefreshing(true);
-    await Promise.all([load(), reloadProfile()]);
+    await Promise.all([load(), reloadProfile(), loadNews()]);
     setRefreshing(false);
   };
 
@@ -91,6 +105,39 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
             </Text>
           </Card>
         ) : null}
+
+        {news.length ? (
+          <Card style={{ borderColor: C.gold }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <Text style={[s.h2, { marginBottom: 0 }]}>Novedades</Text>
+              <Pressable
+                hitSlop={8}
+                onPress={async () => {
+                  await api.markRead(profile.token, news[0].id).catch(() => {});
+                  setNews([]);
+                }}
+              >
+                <Text style={{ color: C.dim, fontSize: 13 }}>Marcar leídas</Text>
+              </Pressable>
+            </View>
+            {news.slice(0, 4).map((n) => (
+              <Pressable
+                key={n.id}
+                style={{ paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.line }}
+                onPress={async () => {
+                  api.markRead(profile.token, n.id).catch(() => {});
+                  setNews((l) => l.filter((x) => x.id > n.id));
+                  if (n.data?.code) nav.push({ name: 'challenge', code: n.data.code });
+                }}
+              >
+                <Text style={[s.body, { fontWeight: '700' }]}>{n.title}</Text>
+                <Text style={s.dim}>{n.body} · {ago(n.created_at)}</Text>
+              </Pressable>
+            ))}
+          </Card>
+        ) : null}
+
+        <AlertsCard token={profile.token} />
 
         <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>

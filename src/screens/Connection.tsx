@@ -110,6 +110,19 @@ export function ConnectionScreen({ nav }: { nav: Nav }) {
               ) : null}
             </Check>
 
+            {st.permission ? (
+              <Check ok={st.background} title="4. Sincronizar en segundo plano">
+                {st.background ? (
+                  <P>El ranking se actualiza solo cada ~15 min, aunque no abras la app.</P>
+                ) : (
+                  <>
+                    <P>Sin este permiso solo se sincroniza cuando abres la app. (En algunos celulares Android todavía no existe.)</P>
+                    <Button title="Dar permiso" kind="ghost" onPress={async () => { await requestHealthPermission(); check(); }} />
+                  </>
+                )}
+              </Check>
+            ) : null}
+
             {others.length ? (
               <Card>
                 <Text style={s.h2}>Otras apps que sí mandan datos</Text>

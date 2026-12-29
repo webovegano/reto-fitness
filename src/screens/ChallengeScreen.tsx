@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { api, type Board, type Profile } from '../api';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { api, EMOJIS, type Board, type Emoji, type Profile } from '../api';
 import { CumulativeChart } from '../Chart';
 import { ago, challengeStatus, dateTime, range } from '../dates';
+import { KeyboardScroll } from '../KeyboardScroll';
 import { confirm, copy, shareText } from '../platform';
-import { Button, C, Card, ErrorText, Header, Loading, METRICS, PLAYER_COLORS, Screen, fmtValue, s } from '../ui';
+import { shareCard } from '../shareCard';
+import { Button, C, Card, ErrorText, Field, Header, Loading, METRICS, PLAYER_COLORS, Screen, fmtValue, s } from '../ui';
 import type { Nav } from '../nav';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -14,6 +16,9 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [goalEdit, setGoalEdit] = useState<string | null>(null);
+  const cardRef = useRef<React.ComponentRef<typeof View>>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -48,96 +53,220 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
 
   const c = board.challenge;
   const m = METRICS[c.metric];
+  const isGoal = c.mode === 'goal';
   const st = challengeStatus(c.starts_on, c.ends_on, board.today);
-  const leader = board.rows[0];
-  const meIdx = board.rows.findIndex((r) => r.is_me);
-  const me = board.rows[meIdx];
-  const top = Math.max(1, leader?.value ?? 1);
+  const rows = board.rows;
+  const meIdx = rows.findIndex((r) => r.is_me);
+  const me = rows[meIdx];
+  // Lo que se compara: % de meta o el total
+  const score = (r: (typeof rows)[number]) => (isGoal ? r.pct : r.value);
+  const fmtScore = (v: number) => (isGoal ? `${v.toLocaleString('es-MX', { maximumFractionDigits: 0 })}%` : `${fmtValue(v, c.metric)} ${m.unit}`);
+  const top = Math.max(isGoal ? 100 : 1, ...rows.map(score));
 
   let hero = '';
   if (st.kind === 'upcoming') hero = `${st.text}. ¡Calienta motores! 🔥`;
-  else if (me && board.rows.length > 1) {
+  else if (me && rows.length > 1 && st.kind === 'live') {
     if (meIdx === 0) {
-      const second = board.rows[1];
-      const gap = me.value - second.value;
-      hero = st.kind === 'done'
-        ? `¡Ganaste! 🏆 Por ${fmtValue(gap, c.metric)} ${m.unit}`
-        : gap > 0
-          ? `Vas 1º 🥇 · ${fmtValue(gap, c.metric)} ${m.unit} arriba de ${second.name}`
-          : `Empatado en 1º con ${second.name}. ¡A moverse!`;
+      const gap = score(me) - score(rows[1]);
+      hero = gap > 0 ? `Vas 1º 🥇 · ${fmtScore(gap)} arriba de ${rows[1].name}` : `Empatado en 1º con ${rows[1].name}. ¡A moverse!`;
     } else {
-      const ahead = board.rows[meIdx - 1];
-      const gap = ahead.value - me.value;
-      hero = st.kind === 'done'
-        ? `Quedaste ${meIdx + 1}º. ¡La revancha!`
-        : `Vas ${meIdx + 1}º · te faltan ${fmtValue(gap, c.metric)} ${m.unit} para pasar a ${ahead.name}`;
+      const ahead = rows[meIdx - 1];
+      hero = `Vas ${meIdx + 1}º · te faltan ${fmtScore(score(ahead) - score(me))} para pasar a ${ahead.name}`;
     }
-  } else if (me) hero = 'Invita a alguien para competir 👇';
+  } else if (me && rows.length <= 1 && st.kind !== 'done') hero = 'Invita a alguien para competir 👇';
 
   const shareMsg = `¡Únete a mi reto "${c.name}" en Reto Fitness! ${m.icon} ${m.short}, ${range(c.starts_on, c.ends_on)}.\nCódigo: ${c.code}`;
 
+  const summaryText = () =>
+    [
+      `🏁 ${c.name} — resultados`,
+      ...rows.slice(0, 3).map((r, i) => `${MEDALS[i]} ${r.name}: ${fmtScore(score(r))}`),
+      `Entre todos: ${fmtValue(board.stats.total, c.metric)} ${m.unit} en ${board.stats.workouts} entrenos`,
+      board.stats.most_days ? `📅 Más constante: ${board.stats.most_days.name} (${board.stats.most_days.days} días)` : '',
+    ].filter(Boolean).join('\n');
+
+  const react = async (activityId: number, emoji: Emoji) => {
+    // Respuesta inmediata en pantalla; el servidor confirma los conteos
+    setBoard((b) => b && {
+      ...b,
+      recent: b.recent.map((a) => {
+        if (a.id !== activityId) return a;
+        const on = a.mine.includes(emoji);
+        const n = (a.reactions[emoji] ?? 0) + (on ? -1 : 1);
+        return { ...a, mine: on ? a.mine.filter((e) => e !== emoji) : [...a.mine, emoji], reactions: { ...a.reactions, [emoji]: n } };
+      }),
+    });
+    try {
+      const counts = await api.react(profile.token, activityId, emoji);
+      setBoard((b) => b && { ...b, recent: b.recent.map((a) => (a.id === activityId ? { ...a, reactions: counts } : a)) });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   return (
     <Screen>
-      <Header title={c.name} onBack={nav.back} />
+      <Header
+        title={c.name}
+        onBack={nav.back}
+        right={
+          <Pressable onPress={() => setMenu(true)} hitSlop={12} accessibilityLabel="Más opciones">
+            <Text style={{ color: C.text, fontSize: 26, lineHeight: 28, paddingHorizontal: 4 }}>⋯</Text>
+          </Pressable>
+        }
+      />
       <ScrollView
         contentContainerStyle={s.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.accent} />}
       >
         <Text style={[s.dim, { marginBottom: 12 }]}>
-          {m.icon} {m.label} · {range(c.starts_on, c.ends_on)} · {st.text}
+          {m.icon} {m.label}{isGoal ? ' · 🎯 % de meta' : ''} · {range(c.starts_on, c.ends_on)} · {st.text}
         </Text>
+
+        {st.kind === 'done' && rows.length ? (
+          <>
+            {/* Tarjeta de cierre: se comparte como imagen en Android */}
+            <View ref={cardRef} collapsable={false} style={{ backgroundColor: C.bg, borderRadius: 18, marginBottom: 12 }}>
+              <View style={{ backgroundColor: C.card, borderRadius: 18, padding: 18, borderWidth: 1, borderColor: C.accent }}>
+                <Text style={{ color: C.accent, fontWeight: '800', fontSize: 13, letterSpacing: 1 }}>RETO FITNESS · RESULTADOS</Text>
+                <Text style={[s.h1, { fontSize: 22, marginTop: 4 }]}>{c.name}</Text>
+                <Text style={[s.dim, { marginBottom: 14 }]}>{m.icon} {m.label} · {range(c.starts_on, c.ends_on)}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 10, marginBottom: 14 }}>
+                  {[1, 0, 2].map((i) => {
+                    const r = rows[i];
+                    if (!r) return <View key={i} style={{ flex: 1 }} />;
+                    const h = i === 0 ? 96 : i === 1 ? 72 : 56;
+                    return (
+                      <View key={i} style={{ flex: 1, alignItems: 'center' }}>
+                        <Text style={{ fontSize: i === 0 ? 34 : 26 }}>{MEDALS[i]}</Text>
+                        <Text style={[s.body, { fontWeight: '800', textAlign: 'center' }]} numberOfLines={1}>{r.name}</Text>
+                        <Text style={[s.dim, { marginBottom: 4 }]}>{fmtScore(score(r))}</Text>
+                        <View style={{ height: h, alignSelf: 'stretch', borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundColor: i === 0 ? C.accent : C.card2 }} />
+                      </View>
+                    );
+                  })}
+                </View>
+                <Text style={s.body}>
+                  Entre todos: <Text style={{ fontWeight: '800' }}>{fmtValue(board.stats.total, c.metric)} {m.unit}</Text> en {board.stats.workouts} entrenos ({Math.round(board.stats.minutes / 60)} h)
+                </Text>
+                {board.stats.best ? (
+                  <Text style={[s.dim, { marginTop: 4 }]}>
+                    💥 Mejor entreno: {board.stats.best.name} con {fmtValue(board.stats.best.value, c.metric)} {m.unit}
+                  </Text>
+                ) : null}
+                {board.stats.most_days ? (
+                  <Text style={[s.dim, { marginTop: 2 }]}>📅 Más constante: {board.stats.most_days.name} ({board.stats.most_days.days} días)</Text>
+                ) : null}
+              </View>
+            </View>
+            <Button title="Compartir resultados" onPress={() => shareCard(cardRef, summaryText())} style={{ marginBottom: 12 }} />
+          </>
+        ) : null}
 
         {hero ? (
           <Card style={{ backgroundColor: C.accent, borderColor: C.accent }}>
             <Text style={{ color: C.accentText, fontSize: 18, fontWeight: '800' }}>{hero}</Text>
             {me ? (
               <Text style={{ color: C.accentText, marginTop: 4, fontWeight: '600' }}>
-                Tú: {fmtValue(me.value, c.metric)} {m.unit}
+                Tú: {fmtValue(me.value, c.metric)} {m.unit}{isGoal && me.goal ? ` de ${fmtValue(me.goal, c.metric)} (${Math.round(me.pct)}%)` : ''}
               </Text>
             ) : null}
           </Card>
         ) : null}
 
+        {isGoal && me && !me.goal ? (
+          <Card style={{ borderColor: C.gold }}>
+            <Text style={s.body}>Te falta poner tu meta para este reto.</Text>
+            <Button title="Poner mi meta" onPress={() => setGoalEdit('')} style={{ marginTop: 10 }} />
+          </Card>
+        ) : null}
+
         <Card>
           <Text style={s.h2}>Ranking</Text>
-          {board.rows.map((r, i) => (
+          {rows.map((r, i) => (
             <View key={r.player_id} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <Text style={{ width: 28, fontSize: i < 3 ? 22 : 15, color: C.dim, textAlign: 'center', fontWeight: '700' }}>
-                  {i < 3 && r.value > 0 ? MEDALS[i] : `${i + 1}`}
+                  {i < 3 && score(r) > 0 ? MEDALS[i] : `${i + 1}`}
                 </Text>
                 <View style={{ flex: 1 }}>
                   <Text style={[s.body, { fontWeight: r.is_me ? '800' : '600' }]}>
                     {r.name}{r.is_me ? ' (tú)' : ''}
                   </Text>
                   <Text style={s.dim}>
-                    {r.activities} entreno{r.activities === 1 ? '' : 's'} · sincronizó {ago(r.last_sync_at)}
+                    {isGoal
+                      ? `${fmtValue(r.value, c.metric)} de ${r.goal ? fmtValue(r.goal, c.metric) : '—'} ${m.unit}`
+                      : `${r.activities} entreno${r.activities === 1 ? '' : 's'}`} · sincronizó {ago(r.last_sync_at)}
                   </Text>
                 </View>
                 <Text style={[s.body, { fontWeight: '800', fontSize: 17 }]}>
-                  {r.estimated ? '≈' : ''}{fmtValue(r.value, c.metric)} <Text style={s.dim}>{m.unit}</Text>
+                  {r.estimated ? '≈' : ''}{isGoal ? `${Math.round(r.pct)}%` : fmtValue(r.value, c.metric)}{' '}
+                  {isGoal ? null : <Text style={s.dim}>{m.unit}</Text>}
                 </Text>
               </View>
               <View style={{ height: 6, backgroundColor: C.card2, borderRadius: 3, marginTop: 8, marginLeft: 38 }}>
                 <View
                   style={{
-                    height: 6, borderRadius: 3, width: `${Math.max(2, (r.value / top) * 100)}%`,
+                    height: 6, borderRadius: 3, width: `${Math.min(100, Math.max(2, (score(r) / top) * 100))}%`,
                     backgroundColor: PLAYER_COLORS[i % PLAYER_COLORS.length],
                   }}
                 />
               </View>
             </View>
           ))}
-          {board.rows.some((r) => r.estimated) ? (
+          {rows.some((r) => r.estimated) ? (
             <Text style={[s.hint, { marginTop: 8 }]}>≈ esfuerzo estimado: su reloj no mandó el ritmo cardíaco completo.</Text>
           ) : null}
           <Text style={[s.hint, { marginTop: 8 }]}>{m.help}</Text>
         </Card>
 
-        {st.kind !== 'upcoming' ? (
+        {st.kind !== 'upcoming' && !isGoal ? (
           <Card>
             <Text style={s.h2}>Acumulado por día</Text>
             <CumulativeChart board={board} />
+          </Card>
+        ) : null}
+
+        {board.recent.length ? (
+          <Card>
+            <Text style={s.h2}>Últimos entrenos</Text>
+            {board.recent.map((a, i) => (
+              <View key={a.id} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <Text style={{ fontSize: 20 }}>{SPORT_ICON[a.sport]}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.body}>
+                      <Text style={{ fontWeight: '700' }}>{a.name}</Text> · {Math.round(a.duration_min)} min
+                      {a.distance_km > 0 ? ` · ${Number(a.distance_km).toFixed(1)} km` : ''}
+                    </Text>
+                    <Text style={s.dim}>{dateTime(a.started_at)}</Text>
+                  </View>
+                  <Text style={[s.body, { color: C.accent, fontWeight: '800' }]}>+{fmtValue(a.value, c.metric)}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8, marginLeft: 30 }}>
+                  {EMOJIS.map((e) => {
+                    const n = a.reactions[e] ?? 0;
+                    const mine = a.mine.includes(e);
+                    if (a.is_me && n === 0) return null; // en tus propios entrenos solo se ven las que te dieron
+                    return (
+                      <Pressable
+                        key={e}
+                        disabled={a.is_me}
+                        onPress={() => react(a.id, e)}
+                        style={{
+                          flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 4,
+                          borderRadius: 999, borderWidth: 1,
+                          borderColor: mine ? C.accent : C.line, backgroundColor: mine ? 'rgba(198,244,50,0.15)' : C.card2,
+                        }}
+                      >
+                        <Text style={{ fontSize: 15 }}>{e}</Text>
+                        {n > 0 ? <Text style={{ color: C.text, fontSize: 12, fontWeight: '700' }}>{n}</Text> : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ))}
           </Card>
         ) : null}
 
@@ -149,46 +278,86 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
             </Text>
           </Pressable>
           <Text style={[s.dim, { textAlign: 'center', marginBottom: 12 }]}>
-            Que abran la app → Unirme con código. Toca el código para copiarlo.
+            Que abran la app → Unirme. Toca el código para copiarlo.
           </Text>
           <Button title="Compartir por WhatsApp" onPress={() => shareText(shareMsg)} />
         </Card>
-
-        {board.recent.length ? (
-          <Card>
-            <Text style={s.h2}>Últimos entrenos</Text>
-            {board.recent.map((a, i) => (
-              <View key={i} style={{ flexDirection: 'row', gap: 10, paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
-                <Text style={{ fontSize: 20 }}>{SPORT_ICON[a.sport]}</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.body}>
-                    <Text style={{ fontWeight: '700' }}>{a.name}</Text> · {Math.round(a.duration_min)} min
-                    {a.distance_km > 0 ? ` · ${Number(a.distance_km).toFixed(1)} km` : ''}
-                  </Text>
-                  <Text style={s.dim}>{dateTime(a.started_at)}</Text>
-                </View>
-                <Text style={[s.body, { color: C.accent, fontWeight: '800' }]}>+{fmtValue(a.value, c.metric)}</Text>
-              </View>
-            ))}
-          </Card>
-        ) : null}
-
-        <Button
-          title="Salirme del reto"
-          kind="danger"
-          style={{ marginTop: 8 }}
-          onPress={async () => {
-            if (!(await confirm('¿Salirte del reto?', 'Puedes volver a entrar con el código.', 'Salirme'))) return;
-            try {
-              await api.leaveChallenge(profile.token, c.code);
-              nav.back();
-            } catch (e) {
-              setError((e as Error).message);
-            }
-          }}
-        />
         <ErrorText>{error}</ErrorText>
       </ScrollView>
+
+      {/* Menú ⋯ */}
+      <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }} onPress={() => setMenu(false)}>
+          <View style={{ position: 'absolute', right: 16, top: 90, backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.line, minWidth: 220, overflow: 'hidden' }}>
+            {isGoal && me ? (
+              <MenuItem
+                label="🎯 Cambiar mi meta"
+                onPress={() => {
+                  setMenu(false);
+                  setGoalEdit(me.goal ? String(me.goal) : '');
+                }}
+              />
+            ) : null}
+            <MenuItem label="🔗 Copiar código" onPress={() => { setMenu(false); copy(c.code, 'Código copiado'); }} />
+            <MenuItem
+              label="🚪 Salirme del reto"
+              danger
+              onPress={async () => {
+                setMenu(false);
+                if (!(await confirm('¿Salirte del reto?', 'Puedes volver a entrar con el código.', 'Salirme'))) return;
+                try {
+                  await api.leaveChallenge(profile.token, c.code);
+                  nav.back();
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              }}
+            />
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* Editar meta */}
+      <Modal visible={goalEdit !== null} transparent animationType="slide" onRequestClose={() => setGoalEdit(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}>
+          <KeyboardScroll contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}>
+            <View style={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 36 }}>
+              <Text style={s.h2}>Tu meta para «{c.name}»</Text>
+              <Field
+                label={`Meta (${m.unit})`}
+                value={goalEdit ?? ''}
+                onChangeText={setGoalEdit}
+                keyboardType="decimal-pad"
+                maxLength={7}
+                autoFocus
+              />
+              <Button
+                title="Guardar meta"
+                onPress={async () => {
+                  const g = Number((goalEdit ?? '').replace(',', '.'));
+                  if (!(g > 0)) return;
+                  try {
+                    await api.setGoal(profile.token, c.code, g);
+                    setGoalEdit(null);
+                    load();
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              />
+              <Button title="Cancelar" kind="ghost" onPress={() => setGoalEdit(null)} style={{ marginTop: 10 }} />
+            </View>
+          </KeyboardScroll>
+        </View>
+      </Modal>
     </Screen>
+  );
+}
+
+function MenuItem({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [{ paddingVertical: 14, paddingHorizontal: 16 }, pressed && { backgroundColor: C.card2 }]}>
+      <Text style={{ color: danger ? C.danger : C.text, fontSize: 15, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
   );
 }

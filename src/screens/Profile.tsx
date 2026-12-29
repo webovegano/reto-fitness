@@ -7,6 +7,7 @@ import { confirm, copy, notify } from '../platform';
 import { Button, C, Card, ErrorText, Header, Loading, Screen, s } from '../ui';
 import type { Nav } from '../nav';
 import { ProfileForm } from './ProfileForm';
+import { AlertsCard } from './AlertsCard';
 
 export function ProfileScreen({
   profile, nav, onSaved, onLogout,
@@ -27,6 +28,8 @@ export function ProfileScreen({
           />
           <Text style={[s.hint, { marginTop: 10 }]}>FC máxima usada en tus cálculos: {profile.max_hr_used} lpm.</Text>
         </Card>
+
+        <AlertsCard token={profile.token} showWhenOn />
 
         <Card>
           <Text style={s.h2}>Código personal</Text>
