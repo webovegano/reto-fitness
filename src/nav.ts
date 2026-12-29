@@ -14,4 +14,5 @@ export interface Nav {
   push: (r: Route) => void;
   replace: (r: Route) => void;
   back: () => void;
+  canGoBack: boolean;
 }

@@ -16,4 +16,6 @@ export const storage = {
   // Sueño, HRV, VO2 máx, peso y % de grasa: solo si la persona los activa (solo ella los ve)
   getHealthExtras: async () => (await AsyncStorage.getItem(HEALTH_EXTRAS)) === '1',
   setHealthExtras: (on: boolean) => AsyncStorage.setItem(HEALTH_EXTRAS, on ? '1' : '0'),
+  wasCelebrated: async (key: string) => (await AsyncStorage.getItem(`reto.party.${key}`)) === '1',
+  markCelebrated: (key: string) => AsyncStorage.setItem(`reto.party.${key}`, '1'),
 };

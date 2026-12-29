@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
 import type { Board } from './api';
 import { addDays, parseYmd, shortDate, ymd } from './dates';
-import { C, PLAYER_COLORS, fmtValue } from './ui';
+import { C, PLAYER_COLORS, fmtValue, Text, FONT } from './ui';
 
 // Acumulado por día de cada participante: se ve quién va jalando y quién se está quedando.
 export function CumulativeChart({ board }: { board: Board }) {
@@ -78,7 +78,7 @@ export function CumulativeChart({ board }: { board: Board }) {
         {series.map((sr) => (
           <View key={sr.row.player_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: sr.color }} />
-            <Text style={{ color: C.text, fontSize: 13, fontWeight: sr.row.is_me ? '800' : '500' }}>{sr.row.name}</Text>
+            <Text style={{ color: C.text, fontSize: 13, fontFamily: sr.row.is_me ? FONT[800] : FONT[500] }}>{sr.row.name}</Text>
           </View>
         ))}
       </View>

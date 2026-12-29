@@ -158,6 +158,12 @@ export interface ActivityDetail {
   reactions: Partial<Record<Emoji, number>>;
 }
 
+export interface Achievements {
+  workouts: number; active_min: number; run_km: number; bike_km: number; walk_km: number; sports: number;
+  early: number; night: number; max_steps: number; reactions_given: number; reactions_got: number;
+  challenges: number; finished: number; wins: number; podiums: number;
+}
+
 export interface PublicConfig {
   shortcut_url?: string;
   vapid_public?: string;
@@ -245,6 +251,7 @@ export const api = {
   setMyGoals: (token: string, goals: Partial<Record<GoalMetric, number | null>>) =>
     rpc<Partial<Record<GoalMetric, number>>>('set_my_goals', { p_token: token, p_goals: goals }),
   activityDetail: (token: string, id: number) => rpc<ActivityDetail>('activity_detail', { p_token: token, p_id: id }),
+  achievements: (token: string) => rpc<Achievements>('my_achievements', { p_token: token }),
   myActivities: (token: string, limit = 30) =>
     rpc<Activity[]>('my_activities', { p_token: token, p_limit: limit }),
   deleteActivity: (token: string, id: number) =>
