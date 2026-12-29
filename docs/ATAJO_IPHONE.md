@@ -45,14 +45,20 @@ En **Atajos** → ＋ → nombre «Reto Fitness».
 
    Aquí termina el repetir.
 10. *(Fuera del repetir)* **Buscar muestras de Salud**: Tipo **Frecuencia cardíaca en reposo**, últimos 7 días → **Valor** → **Calcular estadísticas: Promedio** → variable «Reposo». (Así tu FC en reposo se mantiene al día sola.)
-11. **Obtener contenido de URL** (Get Contents of URL)
+11. *(Fuera del repetir, para pasos y quema total del día)* **Buscar muestras de Salud** con filtro «Fecha de inicio · es hoy» → **Valor** → **Calcular estadísticas: Suma**:
+    - **Pasos** → «Pasos» · **Energía activa** → «ActHoy» · **Energía en reposo** → «RepHoy»
+    - Opcional (solo tú lo ves): **Variabilidad de la frecuencia cardíaca** (Promedio) → «HRV» · **VO₂ máx** y **Peso** (la más reciente, límite 1).
+    - **Formatear fecha**: Fecha actual, formato personalizado `yyyy-MM-dd` → «Hoy».
+    - **Diccionario**: `date` → Hoy, `steps` → Pasos, `active_kcal` → ActHoy, `resting_kcal` → RepHoy (y `hrv_ms`, `vo2max`, `weight_kg` si los agregaste) → **Lista** con ese diccionario → «Dia».
+12. **Obtener contenido de URL** (Get Contents of URL)
     - URL: la de arriba · Método: **POST**
     - Encabezados: `apikey` = la llave · `Content-Type` = `application/json` (sin «Authorization»)
     - Cuerpo de solicitud: **JSON**
       - `p_token` (Texto) = Codigo
       - `p_activities` (Arreglo / Array) = **Resultados de repetición** (Repeat Results)
       - `p_resting_hr` (Número) = Reposo
-12. Toca ▶. La primera vez pide permiso a Salud: **permite todo**. La respuesta debe verse como `{"inserted": 2, "updated": 0, "skipped": 0}`. Revisa **Mis entrenos** en la app.
+      - `p_daily` (Arreglo) = Dia
+13. Toca ▶. La primera vez pide permiso a Salud: **permite todo**. La respuesta debe verse como `{"inserted": 2, "updated": 0, "skipped": 0}`. Revisa **Mis entrenos** en la app.
 
 ## Que corra solo
 
