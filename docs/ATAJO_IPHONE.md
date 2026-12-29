@@ -44,13 +44,15 @@ En **Atajos** → ＋ → nombre «Reto Fitness».
    | `source` | `apple_health` |
 
    Aquí termina el repetir.
-10. **Obtener contenido de URL** (Get Contents of URL)
+10. *(Fuera del repetir)* **Buscar muestras de Salud**: Tipo **Frecuencia cardíaca en reposo**, últimos 7 días → **Valor** → **Calcular estadísticas: Promedio** → variable «Reposo». (Así tu FC en reposo se mantiene al día sola.)
+11. **Obtener contenido de URL** (Get Contents of URL)
     - URL: la de arriba · Método: **POST**
     - Encabezados: `apikey` = la llave · `Content-Type` = `application/json` (sin «Authorization»)
     - Cuerpo de solicitud: **JSON**
       - `p_token` (Texto) = Codigo
       - `p_activities` (Arreglo / Array) = **Resultados de repetición** (Repeat Results)
-11. Toca ▶. La primera vez pide permiso a Salud: **permite todo**. La respuesta debe verse como `{"inserted": 2, "updated": 0, "skipped": 0}`. Revisa **Mis entrenos** en la app.
+      - `p_resting_hr` (Número) = Reposo
+12. Toca ▶. La primera vez pide permiso a Salud: **permite todo**. La respuesta debe verse como `{"inserted": 2, "updated": 0, "skipped": 0}`. Revisa **Mis entrenos** en la app.
 
 ## Que corra solo
 
@@ -64,7 +66,7 @@ Con el iPhone bloqueado iOS a veces no deja leer Salud; por eso conviene que alg
 
 ## Compartirlo con el grupo
 
-Quien lo armó: en el Atajo → ⓘ → **Configurar este atajo / Preguntas de importación** y agrega una pregunta sobre el **Texto** del paso 1 («Pega tu código personal»). Luego **Compartir → Copiar enlace de iCloud** y mándalo por WhatsApp. Al instalarlo, cada quien pega su código y listo (las automatizaciones sí las crea cada quien).
+Quien lo armó: en el Atajo → ⓘ → **Configurar este atajo / Preguntas de importación** y agrega una pregunta sobre el **Texto** del paso 1 («Pega tu código personal»). Luego **Compartir → Copiar enlace de iCloud** y pégalo en la app (Atajo de iPhone → «Compartir enlace con el grupo»): a todos les aparece el botón **Instalar Atajo**. Al instalarlo, cada quien pega su código y listo (las automatizaciones sí las crea cada quien).
 
 ## Si algo sale mal
 
