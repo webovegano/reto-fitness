@@ -167,6 +167,7 @@ export interface Achievements {
 export interface GarminStatus {
   linked: boolean; linked_at?: string; last_ok?: string | null; last_try?: string | null;
   last_error?: string | null; last_count?: number; key_hint?: string;
+  key_expires?: string | null; days_left?: number | null;
 }
 
 export interface PublicConfig {
@@ -258,7 +259,8 @@ export const api = {
   activityDetail: (token: string, id: number) => rpc<ActivityDetail>('activity_detail', { p_token: token, p_id: id }),
   setActivitySport: (token: string, id: number, sport: Sport) => rpc<boolean>('set_activity_sport', { p_token: token, p_id: id, p_sport: sport }),
   garminStatus: (token: string) => rpc<GarminStatus>('garmin_status', { p_token: token }),
-  garminLink: (token: string, key: string) => rpc<GarminStatus>('garmin_link', { p_token: token, p_key: key }),
+  garminLink: (token: string, key: string, days: number) => rpc<GarminStatus>('garmin_link', { p_token: token, p_key: key, p_days: days }),
+  garminSetDays: (token: string, days: number) => rpc<GarminStatus>('garmin_set_days', { p_token: token, p_days: days }),
   garminUnlink: (token: string) => rpc<GarminStatus>('garmin_unlink', { p_token: token }),
   garminSyncNow: (token: string) => rpc<GarminStatus>('garmin_sync_now', { p_token: token }),
   achievements: (token: string) => rpc<Achievements>('my_achievements', { p_token: token }),
