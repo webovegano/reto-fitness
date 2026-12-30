@@ -1,4 +1,10 @@
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as SplashScreen from 'expo-splash-screen';
+import { Intro } from './src/Intro';
+
+// La pantalla nativa (logo) se queda hasta que la nuestra toma el relevo
+SplashScreen.preventAutoHideAsync().catch(() => {});
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BackHandler, Platform, Pressable, View } from 'react-native';
 import { useFonts, Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold, Outfit_700Bold, Outfit_800ExtraBold, Outfit_900Black } from '@expo-google-fonts/outfit';
@@ -16,6 +22,7 @@ import { Onboarding } from './src/screens/Onboarding';
 import { ActivitiesScreen, ProfileScreen } from './src/screens/Profile';
 import { ShortcutScreen } from './src/screens/Shortcut';
 import { ConnectionScreen } from './src/screens/Connection';
+import { GarminScreen } from './src/screens/Garmin';
 import { DashboardScreen } from './src/screens/Dashboard';
 import { ActivityDetailScreen } from './src/screens/ActivityDetail';
 
@@ -27,11 +34,13 @@ const TABS: { name: TabName; label: string; icon: React.ComponentProps<typeof Ic
 ];
 
 function TabBar({ active, onPress }: { active: TabName; onPress: (t: TabName) => void }) {
+  // Deja libre la barra de navegación de Android (gestos o 3 botones)
+  const { bottom } = useSafeAreaInsets();
   return (
     <View
       style={{
         flexDirection: 'row', backgroundColor: '#12161C', borderTopWidth: 1, borderTopColor: C.line,
-        paddingTop: 8, paddingBottom: Platform.OS === 'web' ? 10 : 26,
+        paddingTop: 8, paddingBottom: Platform.OS === 'web' ? 10 : Math.max(bottom, 10) + 6,
       }}
     >
       {TABS.map((t) => {
@@ -48,9 +57,22 @@ function TabBar({ active, onPress }: { active: TabName; onPress: (t: TabName) =>
 }
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <Main />
+    </SafeAreaProvider>
+  );
+}
+
+function Main() {
+  const insets = useSafeAreaInsets();
+  const [showIntro, setShowIntro] = useState(true);
   const [fontsLoaded] = useFonts({
     Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold, Outfit_700Bold, Outfit_800ExtraBold, Outfit_900Black,
   });
+  useEffect(() => {
+    if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
+  }, [fontsLoaded]);
   const [booting, setBooting] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [stack, setStack] = useState<Route[]>(() => {
@@ -121,6 +143,7 @@ export default function App() {
 
   let screen: React.ReactNode;
   if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
+  const intro = showIntro ? <Intro ready={!booting} onDone={() => setShowIntro(false)} /> : null;
   if (booting || (profile && !profile.name)) screen = <Loading />;
   else if (!profile) {
     screen = (
@@ -169,6 +192,9 @@ export default function App() {
       case 'connection':
         screen = <ConnectionScreen nav={navHere} />;
         break;
+      case 'garmin':
+        screen = <GarminScreen profile={profile} nav={navHere} />;
+        break;
       case 'me':
         screen = <DashboardScreen profile={profile} nav={navHere} />;
         break;
@@ -181,8 +207,9 @@ export default function App() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <StatusBar style="light" />
-      <View style={{ flex: 1 }}>{screen}</View>
+      <View style={{ flex: 1, paddingBottom: profile?.name && isTab ? 0 : insets.bottom }}>{screen}</View>
       {profile?.name && isTab ? <TabBar active={route.name as TabName} onPress={(t) => setStack([{ name: t }])} /> : null}
+      {intro}
     </View>
   );
 }
