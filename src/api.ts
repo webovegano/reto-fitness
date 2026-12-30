@@ -123,7 +123,9 @@ export interface Dashboard {
   latest: { vo2max: number | null; weight_kg: number | null; body_fat: number | null };
   weeks: (Totals & { week: string })[];
   health: { day: string; steps: number | null; sleep_min: number | null; hrv_ms: number | null; resting_hr: number | null;
-            vo2max: number | null; weight_kg: number | null; active_kcal: number | null; resting_kcal: number | null }[];
+            vo2max: number | null; weight_kg: number | null; active_kcal: number | null; resting_kcal: number | null;
+            body_fat?: number | null; stress_avg?: number | null; bb_max?: number | null; bb_min?: number | null;
+            intensity_min?: number | null; elevation_m?: number | null }[];
   sports: { sport: Sport; n: number; minutes: number }[];
   records: {
     longest_run: { id: number; value: number; at: string } | null;
