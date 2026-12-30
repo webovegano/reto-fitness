@@ -112,13 +112,53 @@ async function syncOne(d: Due) {
   }
 }
 
+// Diagnóstico: qué servicios de bienestar responde la API personal (solo con el secreto)
+async function probe(d: Due) {
+  const b = await bearerFor(d);
+  const out: { path: string; status: number; body: string }[] = [];
+  const hit = async (path: string) => {
+    try {
+      const r = await fetch(GARMIN + path, { headers: { Accept: 'application/json', Authorization: `Bearer ${b.token}` } });
+      const t = await r.text();
+      out.push({ path, status: r.status, body: t.slice(0, 700) });
+      return r.ok ? (() => { try { return JSON.parse(t); } catch { return null; } })() : null;
+    } catch (e) { out.push({ path, status: -1, body: String(e).slice(0, 200) }); return null; }
+  };
+  const today = ymd(new Date()), y = ymd(new Date(Date.now() - 86400000)), w = ymd(new Date(Date.now() - 7 * 86400000));
+  const prof = await hit('/userprofile-service/socialProfile');
+  const dn = prof?.displayName ?? prof?.userName ?? '';
+  for (const path of [
+    `/usersummary-service/usersummary/daily/${dn}?calendarDate=${y}`,
+    `/usersummary-service/usersummary/daily?calendarDate=${y}`,
+    `/usersummary-service/stats/steps/daily/${w}/${today}`,
+    `/wellness-service/wellness/dailySleepData/${dn}?date=${y}&nonSleepBufferMinutes=60`,
+    `/sleep-service/sleep/dailySleepData?date=${y}`,
+    `/hrv-service/hrv/${y}`,
+    `/hrv-service/hrv/daily/${w}/${today}`,
+    `/metrics-service/metrics/maxmet/daily/${w}/${today}`,
+    `/metrics-service/metrics/maxmet/latest/${today}`,
+    `/weight-service/weight/dateRange?startDate=${w}&endDate=${today}`,
+    `/weight-service/weight/range/${w}/${today}?includeAll=true`,
+    `/userstats-service/wellness/daily/${dn}?fromDate=${w}&untilDate=${today}&metricId=60`,
+    `/wellness-service/wellness/dailyHeartRate/${dn}?date=${y}`,
+    `/usersummary-service/stats/stress/daily/${w}/${today}`,
+    `/wellness-service/wellness/bodyBattery/reports/daily?startDate=${w}&endDate=${today}`,
+    `/metrics-service/metrics/trainingreadiness/${y}`,
+    `/metrics-service/metrics/trainingstatus/aggregated/${y}`,
+  ]) { await hit(path); await sleep(250); }
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (!PUSH_SECRET || req.headers.get('x-push-secret') !== PUSH_SECRET) {
     return new Response('no autorizado', { status: 401 });
   }
-  let body: { player_token?: string } = {};
+  let body: { player_token?: string; probe?: boolean } = {};
   try { body = await req.json(); } catch { /* vacío */ }
   const due = await rpc<Due[]>('rf_garmin_due', { p_secret: PUSH_SECRET, p_player_token: body.player_token ?? null });
+  if (body.probe && body.player_token && due?.[0]) {
+    return new Response(JSON.stringify(await probe(due[0])), { headers: { 'Content-Type': 'application/json' } });
+  }
   const out = [];
   for (const d of due ?? []) {
     out.push(await syncOne(d));
