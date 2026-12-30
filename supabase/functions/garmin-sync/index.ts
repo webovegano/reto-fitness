@@ -85,6 +85,62 @@ function toActivity(a: any, detail: any) {
   };
 }
 
+// Datos del día (pasos, sueño, FC en reposo, estrés, Body Battery, HRV, VO2 máx, peso).
+// Cada servicio es opcional: si uno falla, los demás siguen.
+// deno-lint-ignore no-explicit-any
+type Day = Record<string, any>;
+async function wellness(token: string, days: number): Promise<{ daily: Day[]; rhr: number | null }> {
+  const map = new Map<string, Day>();
+  const day = (k: string) => { if (!map.has(k)) map.set(k, { date: k }); return map.get(k)!; };
+  const soft = async (path: string) => { try { return await garminGet(path, token); } catch (e) { if (e instanceof KeyError) throw e; return null; } };
+  // Fechas en hora de México (los resúmenes de Garmin van por día local)
+  const local = (offset: number) => new Date(Date.now() - 6 * 3600000 - offset * 86400000).toISOString().slice(0, 10);
+  const from = local(days - 1), to = local(0);
+  let rhr: number | null = null;
+
+  for (let i = days - 1; i >= 0; i--) {
+    const k = local(i);
+    const u = await soft(`/usersummary-service/usersummary/daily?calendarDate=${k}`);
+    await sleep(200);
+    if (!u || typeof u !== 'object') continue;
+    const x = day(k);
+    x.steps = num(u.totalSteps);
+    x.active_kcal = num(u.activeKilocalories);
+    x.resting_kcal = num(u.bmrKilocalories);
+    const floors = num(u.floorsAscendedInMeters);
+    if (floors) x.elevation_m = Math.round(floors);
+    const sl = num(u.sleepingSeconds, u.measurableAsleepDuration);
+    if (sl) x.sleep_min = Math.round(sl / 60);
+    x.resting_hr = num(u.restingHeartRate);
+    if (x.resting_hr) rhr = x.resting_hr;
+    x.stress_avg = num(u.averageStressLevel);
+    x.bb_max = num(u.bodyBatteryHighestValue);
+    x.bb_min = num(u.bodyBatteryLowestValue);
+    const mod = num(u.moderateIntensityMinutes) ?? 0, vig = num(u.vigorousIntensityMinutes) ?? 0;
+    if (mod || vig) x.intensity_min = mod + 2 * vig;
+  }
+
+  const hrv = await soft(`/hrv-service/hrv/daily/${from}/${to}`);
+  for (const h of hrv?.hrvSummaries ?? []) if (h?.calendarDate && num(h.lastNightAvg)) day(h.calendarDate).hrv_ms = num(h.lastNightAvg);
+
+  const vo2 = await soft(`/metrics-service/metrics/maxmet/daily/${from}/${to}`);
+  for (const v of Array.isArray(vo2) ? vo2 : []) {
+    const g = v?.generic ?? v;
+    const val = num(g?.vo2MaxPreciseValue, g?.vo2MaxValue);
+    if (g?.calendarDate && val) day(g.calendarDate).vo2max = Math.round(val * 10) / 10;
+  }
+
+  const w = await soft(`/weight-service/weight/range/${from}/${to}?includeAll=true`);
+  for (const s of w?.dailyWeightSummaries ?? []) {
+    const lw = s?.latestWeight ?? s;
+    const k = s?.summaryDate ?? lw?.calendarDate;
+    const kg = num(lw?.weight);
+    if (k && kg) day(k).weight_kg = Math.round((kg > 1000 ? kg / 1000 : kg) * 10) / 10;
+    if (k && num(lw?.bodyFat)) day(k).body_fat = num(lw.bodyFat);
+  }
+  return { daily: [...map.values()], rhr };
+}
+
 async function syncOne(d: Due) {
   let bearer: { token: string; exp: string | null; fresh: boolean } | null = null;
   try {
@@ -102,7 +158,11 @@ async function syncOne(d: Due) {
       const x = toActivity(a, detail);
       if (x) acts.push(x);
     }
-    if (acts.length) await rpc('ingest', { p_token: d.player_token, p_activities: acts });
+    let well: { daily: Day[]; rhr: number | null } = { daily: [], rhr: null };
+    try { well = await wellness(bearer.token, d.first_done ? 3 : 30); } catch (e) { if (e instanceof KeyError) throw e; }
+    if (acts.length || well.daily.length) {
+      await rpc('ingest', { p_token: d.player_token, p_activities: acts, p_resting_hr: well.rhr, p_daily: well.daily.length ? well.daily : null });
+    }
     await rpc('rf_garmin_save', { p_secret: PUSH_SECRET, p_player_id: d.player_id, p_bearer: bearer.fresh ? bearer.token : null, p_bearer_exp: bearer.fresh ? bearer.exp : null, p_error: null, p_count: acts.length });
     return { ok: true, n: acts.length };
   } catch (e) {
