@@ -63,6 +63,8 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
   const [ach, setAch] = useState<Achievements | null>(null);
   const [party, setParty] = useState(false);
   const [badgeInfo, setBadgeInfo] = useState<string | null>(null);
+  const [garminDirect, setGarminDirect] = useState(false);
+  useEffect(() => { storage.getGarminDirect().then(setGarminDirect).catch(() => {}); }, []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -242,7 +244,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
         </Card>
 
         {/* Salud */}
-        {hasHealth('steps') || hasHealth('sleep_min') || hasHealth('hrv_ms') || hasHealth('resting_hr') || d.latest.weight_kg || d.latest.vo2max ? (
+        {(['steps', 'sleep_min', 'hrv_ms', 'resting_hr', 'stress_avg', 'bb_max', 'intensity_min'] as const).some((k) => hasHealth(k)) || d.latest.weight_kg || d.latest.vo2max ? (
           <Card>
             <Text style={s.h2}>Salud · 30 días</Text>
             {[
@@ -250,12 +252,16 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
               { k: 'sleep_min' as const, label: '😴 Sueño', fmt: (v: number) => sleepTxt(v) },
               { k: 'hrv_ms' as const, label: '📈 HRV', fmt: (v: number) => `${fmtNum(v)} ms` },
               { k: 'resting_hr' as const, label: '❤️ FC en reposo', fmt: (v: number) => `${fmtNum(v)} lpm` },
+              { k: 'intensity_min' as const, label: '🔥 Minutos de intensidad', fmt: (v: number) => `${fmtNum(v)} min` },
+              { k: 'bb_max' as const, label: '🔋 Body Battery (máx. del día)', fmt: (v: number) => fmtNum(v) },
+              { k: 'stress_avg' as const, label: '🧘 Estrés promedio', fmt: (v: number) => fmtNum(v) },
               { k: 'weight_kg' as const, label: '⚖️ Peso', fmt: (v: number) => `${fmtNum(v, 1)} kg` },
               { k: 'vo2max' as const, label: '🫁 VO₂ máx', fmt: (v: number) => fmtNum(v, 1) },
+              { k: 'body_fat' as const, label: '📉 % de grasa', fmt: (v: number) => `${fmtNum(v, 1)}%` },
             ]
               .filter((row) => hasHealth(row.k))
               .map((row) => {
-                const vals = h.map((x) => (x[row.k] === null ? null : Number(x[row.k])));
+                const vals = h.map((x) => (x[row.k] == null ? null : Number(x[row.k])));
                 const real = vals.filter((v): v is number => v !== null);
                 const last = real[real.length - 1];
                 const avg = real.reduce((a, b) => a + b, 0) / real.length;
@@ -270,7 +276,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
                 );
               })}
             <Text style={[s.hint, { marginTop: 6 }]}>Solo tú ves estos datos; no aparecen en los retos.</Text>
-            {Platform.OS === 'android' ? (
+            {Platform.OS === 'android' && !garminDirect ? (
               <Pressable onPress={() => nav.push({ name: 'connection' })} hitSlop={8}>
                 <Text style={[s.hint, { color: C.accent, fontFamily: FONT[700] }]}>¿Faltan datos? Ver qué está llegando ›</Text>
               </Pressable>
