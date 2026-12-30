@@ -7,6 +7,10 @@ const HEALTH_EXTRAS = 'reto.healthExtras';
 
 export const storage = {
   getToken: () => AsyncStorage.getItem(TOKEN),
+  getWatch: () => AsyncStorage.getItem('reto.watch'),
+  setWatch: (w: string) => AsyncStorage.setItem('reto.watch', w),
+  getGuideDone: async () => (await AsyncStorage.getItem('reto.guideDone')) === '1',
+  setGuideDone: () => AsyncStorage.setItem('reto.guideDone', '1'),
   setToken: (t: string) => AsyncStorage.setItem(TOKEN, t),
   clearToken: () => AsyncStorage.removeItem(TOKEN),
   getLastSync: async () => Number((await AsyncStorage.getItem(LAST_SYNC)) ?? 0),
