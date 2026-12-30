@@ -5,6 +5,7 @@ import { AlertsCard } from './AlertsCard';
 import { EmptyState } from '../art';
 import { HealthPrompt } from './HealthPrompt';
 import { GarminCard } from './Garmin';
+import { GuideCard } from './Guide';
 import { ago, challengeStatus, range } from '../dates';
 import { checkConnection, healthSupported, syncHealth, type ConnectionStatus } from '../health';
 import { isIOSWeb, isStandaloneWeb } from '../platform';
@@ -101,6 +102,8 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
             </Text>
           </Card>
         ) : null}
+
+        <GuideCard nav={nav} />
 
         <HealthPrompt />
 
