@@ -6,6 +6,7 @@ import { ago } from '../dates';
 import { success, tap } from '../haptics';
 import { confirm } from '../platform';
 import type { Nav } from '../nav';
+import { storage } from '../storage';
 import { Button, C, Card, ErrorText, Header, Loading, Screen, s, Text, FONT } from '../ui';
 
 // Página de Garmin Connect donde cada quien crea su llave personal (solo web)
@@ -63,7 +64,9 @@ export function GarminScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
 
   const load = useCallback(async () => {
     try {
-      setSt(await api.garminStatus(profile.token));
+      const g = await api.garminStatus(profile.token);
+      setSt(g);
+      storage.setGarminDirect(g.linked);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -87,6 +90,7 @@ export function GarminScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
       const key = (await Clipboard.getStringAsync()).trim();
       if (!key) throw new Error('No hay nada copiado. Copia la llave en Garmin Connect y vuelve a tocar «Pegar llave».');
       setSt(await api.garminLink(profile.token, key, days));
+      storage.setGarminDirect(true);
       setMsg('Llave guardada. Estamos trayendo tus entrenos de las últimas 2 semanas…');
       success();
       refreshSoon();
@@ -117,6 +121,7 @@ export function GarminScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
     setBusy(true);
     try {
       setSt(await api.garminUnlink(profile.token));
+      storage.setGarminDirect(false);
       setMsg(null);
     } catch (e) {
       setError((e as Error).message);

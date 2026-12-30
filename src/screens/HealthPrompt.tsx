@@ -9,7 +9,9 @@ import { Button, C, Card, FONT, s, Text } from '../ui';
 export function HealthPrompt({ onAnswer }: { onAnswer?: (on: boolean) => void }) {
   const [ask, setAsk] = useState(false);
   useEffect(() => {
-    storage.healthExtrasAnswered().then((done) => setAsk(!done)).catch(() => {});
+    Promise.all([storage.healthExtrasAnswered(), storage.getGarminDirect()])
+      .then(([done, direct]) => setAsk(!done && !(direct && Platform.OS === 'android')))
+      .catch(() => {});
   }, []);
   if (!ask) return null;
 

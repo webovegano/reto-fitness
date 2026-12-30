@@ -24,6 +24,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
   const didAuto = useRef(false);
   const [conn, setConn] = useState<ConnectionStatus | null>(null);
   const [news, setNews] = useState<AppNotification[]>([]);
+  const [garminDirect, setGarminDirect] = useState<boolean | null>(null);
   const loadNews = useCallback(async () => {
     try {
       const all = await api.notifications(profile.token, 0, 15);
@@ -73,14 +74,24 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
   useEffect(() => {
     load();
     loadNews();
-    if (healthSupported && !didAuto.current) {
+    if (!didAuto.current) {
       didAuto.current = true;
-      storage.getLastSync().then((t) => {
+      (async () => {
+        // Con Garmin directo (API) no se toca Health Connect
+        let direct = await storage.getGarminDirect();
+        try {
+          direct = (await api.garminStatus(profile.token)).linked;
+          storage.setGarminDirect(direct);
+        } catch {}
+        setGarminDirect(direct);
+        if (direct || !healthSupported) return;
+        const t = await storage.getLastSync();
         if (Date.now() - t > AUTO_SYNC_MS) runSync();
         else refreshConn();
-      });
+      })();
     }
-  }, [load, loadNews, runSync, refreshConn]);
+  }, [load, loadNews, runSync, refreshConn, profile.token]);
+  const useHC = healthSupported && garminDirect === false;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -108,7 +119,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
 
         <GuideCard nav={nav} />
 
-        <HealthPrompt />
+        {garminDirect ? null : <HealthPrompt />}
 
         {news.length ? (
           <Card style={{ borderColor: C.gold }}>
@@ -147,12 +158,15 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
 
         <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={s.h2}>{healthSupported ? '⌚ Health Connect' : '⌚ Tus entrenos'}</Text>
+            <Text style={s.h2}>{useHC ? '⌚ Health Connect' : '⌚ Tus entrenos'}</Text>
           </View>
           <Text style={s.dim}>
             Última sincronización: {ago(profile.last_sync_at)} · {profile.activity_count} entrenos guardados
           </Text>
-          {healthSupported ? (
+          {garminDirect ? (
+            <Text style={[s.dim, { marginTop: 8 }]}>Tus entrenos llegan directo de Garmin cada 15 minutos. Health Connect ya no se usa.</Text>
+          ) : null}
+          {useHC ? (
             <>
               {conn ? (
                 <Pressable onPress={() => nav.push({ name: 'connection' })} style={{ marginTop: 8 }}>
@@ -175,7 +189,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
               </View>
               <Text style={[s.hint, { marginTop: 10 }]}>Se sincroniza solo al abrir la app.</Text>
             </>
-          ) : (
+          ) : garminDirect || healthSupported ? null : (
             <>
               <Text style={[s.dim, { marginTop: 6 }]}>En iPhone tus entrenos llegan con el Atajo de la app Salud.</Text>
               <Button
