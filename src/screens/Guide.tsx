@@ -9,7 +9,7 @@ import { Button, C, Card, Header, Screen, s, Text, FONT } from '../ui';
 export type Watch = 'apple' | 'garmin' | 'other';
 type Phone = 'android' | 'iphone';
 
-const VIDEO_BASE = 'https://github.com/webovegano/reto-fitness/releases/download/guias/';
+const VIDEO_BASE = 'https://webovegano.github.io/reto-fitness/guias/';
 const videoFor = (phone: Phone, w: Watch) =>
   VIDEO_BASE + (w === 'garmin' ? 'guia-garmin.mp4' : w === 'apple' ? 'guia-iphone-applewatch.mp4' : `guia-${phone}-otro.mp4`);
 
