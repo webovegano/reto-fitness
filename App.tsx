@@ -23,6 +23,7 @@ import { ActivitiesScreen, ProfileScreen } from './src/screens/Profile';
 import { ShortcutScreen } from './src/screens/Shortcut';
 import { ConnectionScreen } from './src/screens/Connection';
 import { GarminScreen } from './src/screens/Garmin';
+import { GuideScreen } from './src/screens/Guide';
 import { DashboardScreen } from './src/screens/Dashboard';
 import { ActivityDetailScreen } from './src/screens/ActivityDetail';
 
@@ -151,7 +152,7 @@ function Main() {
         onDone={async (p) => {
           await storage.setToken(p.token);
           setProfile(p);
-          setStack([{ name: 'home' }]);
+          setStack([{ name: 'home' }, { name: 'guide' }]);
         }}
       />
     );
@@ -194,6 +195,9 @@ function Main() {
         break;
       case 'garmin':
         screen = <GarminScreen profile={profile} nav={navHere} />;
+        break;
+      case 'guide':
+        screen = <GuideScreen profile={profile} nav={navHere} />;
         break;
       case 'me':
         screen = <DashboardScreen profile={profile} nav={navHere} />;
