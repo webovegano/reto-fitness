@@ -52,3 +52,9 @@ html = html
   );
 writeFileSync(indexPath, html);
 console.log(`PWA lista en ${out}/ (base "${base || '/'}")`);
+
+// Versión publicada de la app Android (la app la compara para avisar de actualizaciones)
+{
+  const app = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8')).expo;
+  writeFileSync(`${out}/version.json`, JSON.stringify({ version: app.version, code: app.android?.versionCode ?? 0 }));
+}
