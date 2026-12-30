@@ -7,6 +7,8 @@ const HEALTH_EXTRAS = 'reto.healthExtras';
 
 export const storage = {
   getToken: () => AsyncStorage.getItem(TOKEN),
+  getGarminDirect: async () => (await AsyncStorage.getItem('reto.garminDirect')) === '1',
+  setGarminDirect: (on: boolean) => AsyncStorage.setItem('reto.garminDirect', on ? '1' : '0'),
   getWatch: () => AsyncStorage.getItem('reto.watch'),
   setWatch: (w: string) => AsyncStorage.setItem('reto.watch', w),
   getGuideDone: async () => (await AsyncStorage.getItem('reto.guideDone')) === '1',

@@ -28,7 +28,8 @@ TaskManager.defineTask(BACKGROUND_TASK, async () => {
     const token = await storage.getToken();
     if (!token) return BackgroundTask.BackgroundTaskResult.Success;
     try {
-      if (await hasBackgroundAccess()) {
+      // Con Garmin directo (API) no se lee nada de Health Connect
+      if (!(await storage.getGarminDirect()) && (await hasBackgroundAccess())) {
         await syncHealth(token, 7, false);
         await storage.setLastSync(Date.now());
       }
