@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Modal, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Modal, Pressable, RefreshControl, ScrollView, View , Platform } from 'react-native';
 import Svg, { Polyline } from 'react-native-svg';
 import { api, type Achievements, type Dashboard, type GoalMetric, type Profile } from '../api';
 import { BADGES } from '../achievements';
 import { Badge, Confetti, EmptyState } from '../art';
 import { success } from '../haptics';
 import { storage } from '../storage';
+import { HealthPrompt } from './HealthPrompt';
 import { dateTime, shortDate } from '../dates';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { Button, C, Card, Chips, ErrorText, Field, GOALS, Header, Loading, Screen, fmtNum, s, sportIcon, sportLabel, Text, FONT, GradientCard, ProgressBar, Ring } from '../ui';
@@ -57,7 +58,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
   const [d, setD] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [trend, setTrend] = useState<GoalMetric>('active_min');
+  const [trend, setTrend] = useState<GoalMetric>('effort');
   const [editing, setEditing] = useState<Record<string, string> | null>(null);
   const [ach, setAch] = useState<Achievements | null>(null);
   const [party, setParty] = useState(false);
@@ -122,6 +123,8 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
         contentContainerStyle={s.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={C.accent} />}
       >
+        <HealthPrompt />
+
         {/* Hoy */}
         <GradientCard colors={['#1D2716', '#171B22']}>
           <Text style={s.h2}>Hoy</Text>
@@ -210,7 +213,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
             <Chips
               value={trend}
               onChange={setTrend}
-              options={(['active_min', 'workouts', 'effort', 'calories', 'run_km', 'bike_km', 'walk_km', 'steps'] as GoalMetric[]).map((k) => ({ value: k, label: `${GOALS[k].icon} ${GOALS[k].label}` }))}
+              options={(['effort', 'active_min', 'workouts', 'calories', 'run_km', 'bike_km', 'walk_km', 'steps'] as GoalMetric[]).map((k) => ({ value: k, label: `${GOALS[k].icon} ${GOALS[k].label}` }))}
             />
           </ScrollView>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 120, gap: 4 }}>
@@ -267,6 +270,11 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
                 );
               })}
             <Text style={[s.hint, { marginTop: 6 }]}>Solo tú ves estos datos; no aparecen en los retos.</Text>
+            {Platform.OS === 'android' ? (
+              <Pressable onPress={() => nav.push({ name: 'connection' })} hitSlop={8}>
+                <Text style={[s.hint, { color: C.accent, fontFamily: FONT[700] }]}>¿Faltan datos? Ver qué está llegando ›</Text>
+              </Pressable>
+            ) : null}
           </Card>
         ) : null}
 

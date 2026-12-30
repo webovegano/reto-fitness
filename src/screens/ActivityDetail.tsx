@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import Svg, { Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
-import { api, type ActivityDetail, type Profile } from '../api';
+import { api, type ActivityDetail, type Profile, type Sport } from '../api';
+import { success, tap } from '../haptics';
 import { dateTime } from '../dates';
-import { C, Card, ErrorText, Header, Loading, Screen, fmtNum, s, sportIcon, sportLabel, Text, FONT } from '../ui';
+import { C, Card, ErrorText, Header, Loading, Screen, fmtNum, s, sportIcon, sportLabel, Text, FONT, SPORTS } from '../ui';
 import type { Nav } from '../nav';
 
 // Zonas por % de tu FC máxima
@@ -50,6 +51,24 @@ export function ActivityDetailScreen({ id, profile, nav }: { id: number; profile
   const [a, setA] = useState<ActivityDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [w, setW] = useState(0);
+  const [picking, setPicking] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const changeSport = async (sp: Sport) => {
+    if (!a || sp === a.sport) return setPicking(false);
+    tap();
+    setSaving(true);
+    try {
+      await api.setActivitySport(profile.token, a.id, sp);
+      setA({ ...a, sport: sp });
+      setPicking(false);
+      success();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     api.activityDetail(profile.token, id).then(setA).catch((e) => setError((e as Error).message));
@@ -98,6 +117,41 @@ export function ActivityDetailScreen({ id, profile, nav }: { id: number; profile
         <Text style={[s.dim, { marginBottom: 12 }]}>
           {a.is_me ? '' : `${a.name} · `}{dateTime(a.started_at)}{a.sport_raw ? ` · «${a.sport_raw}»` : ''}
         </Text>
+
+        {a.is_me ? (
+          <Card style={a.sport === 'other' && !picking ? { borderColor: C.accent } : undefined}>
+            <Pressable onPress={() => { tap(); setPicking(!picking); }} style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={[s.body, { flex: 1, fontFamily: FONT[600] }]}>
+                {a.sport === 'other' ? '¿Qué entreno fue? Elige el tipo' : `Tipo: ${sportIcon(a.sport)} ${sportLabel(a.sport)}`}
+              </Text>
+              <Text style={{ color: C.accent, fontFamily: FONT[700] }}>{picking ? 'Cerrar' : 'Cambiar'}</Text>
+            </Pressable>
+            {picking ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, opacity: saving ? 0.5 : 1 }}>
+                {(Object.keys(SPORTS) as Sport[]).map((sp) => {
+                  const on = sp === a.sport;
+                  return (
+                    <Pressable
+                      key={sp}
+                      disabled={saving}
+                      onPress={() => changeSport(sp)}
+                      style={{
+                        paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20,
+                        backgroundColor: on ? C.accent : C.card2, borderWidth: 1, borderColor: on ? C.accent : C.line,
+                      }}
+                    >
+                      <Text style={{ color: on ? C.accentText : C.text, fontFamily: FONT[600], fontSize: 14 }}>
+                        {SPORTS[sp].icon} {SPORTS[sp].label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            {picking ? <Text style={[s.hint, { marginTop: 10 }]}>Se queda así aunque se vuelva a sincronizar. Los retos se recalculan solos.</Text> : null}
+            <ErrorText>{error}</ErrorText>
+          </Card>
+        ) : null}
         <Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
             {stat('Duración', fmtNum(Math.round(dur)), 'min')}
@@ -150,8 +204,8 @@ export function ActivityDetailScreen({ id, profile, nav }: { id: number; profile
             <Text style={{ fontSize: 22 }}>{reacts.map(([e, n]) => `${e} ${n}`).join('   ')}</Text>
           </Card>
         ) : null}
-        {a.source === 'health_connect' || a.source === 'apple_health' ? (
-          <Text style={s.hint}>Fuente: {a.source === 'health_connect' ? 'Health Connect' : 'Apple Salud'}</Text>
+        {a.source === 'health_connect' || a.source === 'apple_health' || a.source === 'garmin' ? (
+          <Text style={s.hint}>Fuente: {a.source === 'health_connect' ? 'Health Connect' : a.source === 'garmin' ? 'Garmin (directo)' : 'Apple Salud'}</Text>
         ) : null}
       </ScrollView>
     </Screen>

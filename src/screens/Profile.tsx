@@ -10,6 +10,7 @@ import { Button, C, Card, Chips, ErrorText, Header, Loading, Screen, s, sportIco
 import type { Nav } from '../nav';
 import { ProfileForm } from './ProfileForm';
 import { AlertsCard } from './AlertsCard';
+import { GarminCard } from './Garmin';
 
 export function ProfileScreen({
   profile, nav, onSaved, onLogout,
@@ -33,6 +34,7 @@ export function ProfileScreen({
 
         <AlertsCard token={profile.token} showWhenOn />
         <HealthExtrasCard />
+        <GarminCard profile={profile} nav={nav} />
 
         <Card>
           <Text style={s.h2}>Código personal</Text>

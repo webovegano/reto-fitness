@@ -61,6 +61,13 @@ export function ShortcutScreen({ profile, nav }: { profile: Profile; nav: Nav })
           </Text>
         </Card>
 
+        <Pressable onPress={() => nav.push({ name: 'garmin' })}>
+          <Card style={{ borderColor: C.accent }}>
+            <Text style={[s.body, { fontFamily: FONT[700] }]}>⌚ ¿Tu reloj es Garmin?</Text>
+            <Text style={s.dim}>No necesitas el Atajo: conecta Garmin directo y tus entrenos llegan solos. Toca aquí.</Text>
+          </Card>
+        </Pressable>
+
         {link ? (
           <Card style={{ borderColor: C.accent }}>
             <Text style={s.h2}>Instálalo en 3 toques</Text>

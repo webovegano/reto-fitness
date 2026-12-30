@@ -3,12 +3,15 @@ import { AppState, ScrollView, View } from 'react-native';
 import { ago } from '../dates';
 import {
   checkConnection,
+  dataDiagnostics,
+  type DataCheck,
   openGarminConnect,
   openHealthConnectStore,
   openHealthSettings,
   requestHealthPermission,
   type ConnectionStatus,
 } from '../health';
+import { storage } from '../storage';
 import { Button, C, Card, ErrorText, Header, Loading, Screen, s, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 
@@ -31,12 +34,17 @@ export function ConnectionScreen({ nav }: { nav: Nav }) {
   const [st, setSt] = useState<ConnectionStatus | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [diag, setDiag] = useState<DataCheck[] | null>(null);
+  const [extrasOn, setExtrasOn] = useState(false);
 
   const check = useCallback(async () => {
     setBusy(true);
     setError(null);
     try {
-      setSt(await checkConnection());
+      const c = await checkConnection();
+      setSt(c);
+      setExtrasOn(await storage.getHealthExtras());
+      if (c?.permission) setDiag(await dataDiagnostics().catch(() => null));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -130,6 +138,31 @@ export function ConnectionScreen({ nav }: { nav: Nav }) {
                   <P key={o.pkg}>• {o.name} · {ago(o.last)}</P>
                 ))}
                 <Text style={s.hint}>Para el reto solo se usan los entrenos; si los grabas con otra app también cuentan.</Text>
+              </Card>
+            ) : null}
+
+            {diag?.length ? (
+              <Card>
+                <Text style={s.h2}>¿Qué datos llegan? · 7 días</Text>
+                {diag.map((d) => {
+                  const icon = !d.granted ? '🔒' : d.count ? '✅' : '➖';
+                  const txt = !d.granted
+                    ? d.extra && !extrasOn ? 'apagado en Perfil' : 'sin permiso'
+                    : d.count ? `${d.count} registro${d.count === 1 ? '' : 's'} · ${d.origins.join(', ')}` : 'ninguna app lo está mandando';
+                  return (
+                    <View key={d.type} style={{ flexDirection: 'row', paddingVertical: 6, borderTopWidth: 1, borderTopColor: C.line }}>
+                      <Text style={[s.body, { width: 30 }]}>{icon}</Text>
+                      <Text style={[s.body, { flex: 1, fontFamily: FONT[600] }]}>{d.label}</Text>
+                      <Text style={[s.dim, { flex: 1.4, textAlign: 'right' }]}>{txt}</Text>
+                    </View>
+                  );
+                })}
+                <Text style={s.hint}>
+                  🔒 = falta permiso: toca «Dar permisos» (o «Abrir Health Connect»). ➖ = hay permiso pero Garmin no lo manda: en Garmin Connect → Configuración → Health Connect revisa que el dato esté activado. Garmin no comparte HRV ni VO₂ máx.
+                </Text>
+                {diag.some((d) => !d.granted && (!d.extra || extrasOn)) ? (
+                  <Button title="Dar permisos" onPress={async () => { try { await requestHealthPermission(); } catch {} check(); }} style={{ marginTop: 10 }} />
+                ) : null}
               </Card>
             ) : null}
 

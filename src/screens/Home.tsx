@@ -3,6 +3,8 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api, type AppNotification, type Challenge, type Profile } from '../api';
 import { AlertsCard } from './AlertsCard';
 import { EmptyState } from '../art';
+import { HealthPrompt } from './HealthPrompt';
+import { GarminCard } from './Garmin';
 import { ago, challengeStatus, range } from '../dates';
 import { checkConnection, healthSupported, syncHealth, type ConnectionStatus } from '../health';
 import { isIOSWeb, isStandaloneWeb } from '../platform';
@@ -100,6 +102,8 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
           </Card>
         ) : null}
 
+        <HealthPrompt />
+
         {news.length ? (
           <Card style={{ borderColor: C.gold }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -133,9 +137,11 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
 
         <AlertsCard token={profile.token} />
 
+        <GarminCard profile={profile} nav={nav} />
+
         <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={s.h2}>{healthSupported ? '⌚ Garmin → Health Connect' : '⌚ Tus entrenos'}</Text>
+            <Text style={s.h2}>{healthSupported ? '⌚ Health Connect' : '⌚ Tus entrenos'}</Text>
           </View>
           <Text style={s.dim}>
             Última sincronización: {ago(profile.last_sync_at)} · {profile.activity_count} entrenos guardados
