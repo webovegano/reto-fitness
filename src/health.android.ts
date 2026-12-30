@@ -195,6 +195,31 @@ async function dailyStats(days: number): Promise<IngestDaily[]> {
     const r = await readRecords('RestingHeartRate', { timeRangeFilter: range });
     r.records.forEach((x) => put(x.time, 'resting_hr', x.beatsPerMinute));
   } catch {}
+  // Garmin casi no escribe "FC en reposo" en Health Connect: la estimamos con el pulso del día
+  // (el percentil 5 de todas las lecturas ≈ tu pulso más bajo sostenido, normalmente dormido)
+  for (const d of Object.values(out)) {
+    if (d.resting_hr) continue;
+    try {
+      const [y, m, dd] = d.date.split('-').map(Number);
+      const start = new Date(y, m - 1, dd);
+      const end = new Date(Math.min(start.getTime() + 86400000, Date.now()));
+      const bpm: number[] = [];
+      let pageToken: string | undefined;
+      do {
+        const res = await readRecords('HeartRate', {
+          timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() },
+          pageSize: 1000,
+          pageToken,
+        });
+        res.records.forEach((rec) => rec.samples.forEach((smp) => bpm.push(smp.beatsPerMinute)));
+        pageToken = res.pageToken || undefined;
+      } while (pageToken && bpm.length < 20000);
+      if (bpm.length >= 60) {
+        bpm.sort((a, b) => a - b);
+        d.resting_hr = Math.round(bpm[Math.floor(bpm.length * 0.05)]);
+      }
+    } catch {}
+  }
   if (extras) {
     try {
       // Sueño: se asigna al día en que despiertas; solo cuenta el tiempo dormido (sin "despierto")
@@ -205,7 +230,7 @@ async function dailyStats(days: number): Promise<IngestDaily[]> {
         let m = 0;
         if (sess.stages?.length) {
           for (const st of sess.stages) {
-            if (st.stage === 1 || st.stage === 3) continue; // AWAKE, OUT_OF_BED
+            if (st.stage === 1 || st.stage === 3 || st.stage === 7) continue; // despierto, fuera de cama, despierto en cama
             m += (Date.parse(st.endTime) - Date.parse(st.startTime)) / 60000;
           }
         } else m = (Date.parse(sess.endTime) - Date.parse(sess.startTime)) / 60000;
@@ -372,6 +397,43 @@ export async function checkConnection(days = 14): Promise<ConnectionStatus> {
     .sort((a, b) => (a.last < b.last ? 1 : -1));
   const g = origins.find((o) => o.pkg === GARMIN_PACKAGE);
   return { available: true, needsUpdate: false, permission: true, garmin: g ? { last: g.last } : null, origins, background: has('BackgroundAccessPermission') };
+}
+
+// Diagnóstico: por cada dato, si hay permiso y cuántos registros hay en 7 días (y de qué app)
+export interface DataCheck { type: string; label: string; granted: boolean; count: number; origins: string[]; extra: boolean }
+const CHECKS: { type: string; label: string; extra: boolean }[] = [
+  { type: 'ExerciseSession', label: 'Entrenos', extra: false },
+  { type: 'HeartRate', label: 'Ritmo cardíaco', extra: false },
+  { type: 'Steps', label: 'Pasos', extra: false },
+  { type: 'ActiveCaloriesBurned', label: 'Calorías activas', extra: false },
+  { type: 'TotalCaloriesBurned', label: 'Calorías totales', extra: false },
+  { type: 'RestingHeartRate', label: 'FC en reposo', extra: false },
+  { type: 'SleepSession', label: 'Sueño', extra: true },
+  { type: 'HeartRateVariabilityRmssd', label: 'HRV', extra: true },
+  { type: 'Vo2Max', label: 'VO₂ máx', extra: true },
+  { type: 'Weight', label: 'Peso', extra: true },
+  { type: 'BodyFat', label: '% de grasa', extra: true },
+];
+export async function dataDiagnostics(): Promise<DataCheck[]> {
+  await initialize();
+  const granted = await getGrantedPermissions();
+  const end = new Date();
+  const timeRangeFilter = { operator: 'between' as const, startTime: new Date(end.getTime() - 7 * 86400000).toISOString(), endTime: end.toISOString() };
+  const out: DataCheck[] = [];
+  for (const c of CHECKS) {
+    const ok = granted.some((g) => g.recordType === c.type && g.accessType === 'read');
+    let count = 0;
+    const origins = new Set<string>();
+    if (ok) {
+      try {
+        const r = await readRecords(c.type as 'Steps', { timeRangeFilter, pageSize: 500 });
+        count = r.records.length;
+        r.records.forEach((x) => x.metadata?.dataOrigin && origins.add(nameOf(x.metadata.dataOrigin)));
+      } catch {}
+    }
+    out.push({ type: c.type, label: c.label, granted: ok, count, origins: [...origins], extra: c.extra });
+  }
+  return out;
 }
 
 export async function requestHealthPermission() {

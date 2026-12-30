@@ -7,6 +7,7 @@ export type Route =
   | { name: 'activities' }
   | { name: 'shortcut' }
   | { name: 'connection' }
+  | { name: 'garmin' }
   | { name: 'me' }
   | { name: 'activity'; id: number };
 

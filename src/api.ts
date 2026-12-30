@@ -164,6 +164,11 @@ export interface Achievements {
   challenges: number; finished: number; wins: number; podiums: number;
 }
 
+export interface GarminStatus {
+  linked: boolean; linked_at?: string; last_ok?: string | null; last_try?: string | null;
+  last_error?: string | null; last_count?: number; key_hint?: string;
+}
+
 export interface PublicConfig {
   shortcut_url?: string;
   vapid_public?: string;
@@ -251,6 +256,11 @@ export const api = {
   setMyGoals: (token: string, goals: Partial<Record<GoalMetric, number | null>>) =>
     rpc<Partial<Record<GoalMetric, number>>>('set_my_goals', { p_token: token, p_goals: goals }),
   activityDetail: (token: string, id: number) => rpc<ActivityDetail>('activity_detail', { p_token: token, p_id: id }),
+  setActivitySport: (token: string, id: number, sport: Sport) => rpc<boolean>('set_activity_sport', { p_token: token, p_id: id, p_sport: sport }),
+  garminStatus: (token: string) => rpc<GarminStatus>('garmin_status', { p_token: token }),
+  garminLink: (token: string, key: string) => rpc<GarminStatus>('garmin_link', { p_token: token, p_key: key }),
+  garminUnlink: (token: string) => rpc<GarminStatus>('garmin_unlink', { p_token: token }),
+  garminSyncNow: (token: string) => rpc<GarminStatus>('garmin_sync_now', { p_token: token }),
   achievements: (token: string) => rpc<Achievements>('my_achievements', { p_token: token }),
   myActivities: (token: string, limit = 30) =>
     rpc<Activity[]>('my_activities', { p_token: token, p_limit: limit }),

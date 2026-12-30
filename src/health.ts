@@ -33,3 +33,8 @@ export async function openHealthConnectStore() {}
 export async function hasBackgroundAccess() {
   return false;
 }
+
+export interface DataCheck { type: string; label: string; granted: boolean; count: number; origins: string[]; extra: boolean }
+export async function dataDiagnostics(): Promise<DataCheck[]> {
+  return [];
+}
