@@ -11,6 +11,35 @@ import { Button, C, Card, ErrorText, Header, Loading, Screen, s, Text, FONT } fr
 // Página de Garmin Connect donde cada quien crea su llave personal (solo web)
 export const GARMIN_KEY_URL = 'https://connect.garmin.com/app/settings/personalApiToken';
 
+const DURATIONS: { days: number; label: string }[] = [
+  { days: 30, label: '30 días' }, { days: 90, label: '90 días' }, { days: 180, label: '180 días' }, { days: 365, label: '1 año' },
+];
+
+function DurationPicker({ value, onChange }: { value: number | null; onChange: (d: number) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+      {DURATIONS.map((o) => {
+        const on = value === o.days;
+        return (
+          <Pressable key={o.days} onPress={() => { tap(); onChange(o.days); }}>
+            <View style={{ paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1.5,
+              borderColor: on ? C.accent : C.line, backgroundColor: on ? 'rgba(198,244,50,0.14)' : 'transparent' }}>
+              <Text style={{ color: on ? C.accent : C.text, fontFamily: FONT[700] }}>{o.label}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function expiryText(st: GarminStatus): string | null {
+  if (!st.linked || st.days_left == null) return null;
+  if (st.days_left <= 0) return 'Tu llave de Garmin caducó: crea una nueva y pégala';
+  if (st.days_left <= 14) return `Tu llave de Garmin caduca en ${st.days_left} ${st.days_left === 1 ? 'día' : 'días'}`;
+  return null;
+}
+
 function Step({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) {
   return (
     <View style={{ flexDirection: 'row', gap: 12, marginTop: 14 }}>
@@ -30,6 +59,7 @@ export function GarminScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [days, setDays] = useState(365);
 
   const load = useCallback(async () => {
     try {
@@ -56,7 +86,7 @@ export function GarminScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
     try {
       const key = (await Clipboard.getStringAsync()).trim();
       if (!key) throw new Error('No hay nada copiado. Copia la llave en Garmin Connect y vuelve a tocar «Pegar llave».');
-      setSt(await api.garminLink(profile.token, key));
+      setSt(await api.garminLink(profile.token, key, days));
       setMsg('Llave guardada. Estamos trayendo tus entrenos de las últimas 2 semanas…');
       success();
       refreshSoon();
@@ -95,21 +125,39 @@ export function GarminScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
     }
   };
 
+  const fixDays = async (d: number) => {
+    try {
+      setSt(await api.garminSetDays(profile.token, d));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   if (!st) return <Screen><Header title="Garmin" onBack={nav.back} /><Loading /></Screen>;
-  const keyProblem = !!st.last_error && /llave|acceso/i.test(st.last_error);
+  const expiring = expiryText(st);
+  const keyProblem = (!!st.last_error && /llave|acceso/i.test(st.last_error)) || (st.days_left != null && st.days_left <= 14);
+  const expDate = st.key_expires ? new Date(st.key_expires).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
 
   return (
     <Screen>
       <Header title="Garmin" onBack={nav.back} />
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
         {st.linked ? (
-          <Card style={{ borderColor: st.last_error ? C.gold : C.accent }}>
-            <Text style={s.h2}>{st.last_error ? '⚠️ Garmin conectado, con un detalle' : '✅ Garmin conectado'}</Text>
+          <Card style={{ borderColor: st.last_error || expiring ? C.gold : C.accent }}>
+            <Text style={s.h2}>{st.last_error || expiring ? '⚠️ Garmin conectado, con un detalle' : '✅ Garmin conectado'}</Text>
             <Text style={s.dim}>
               {st.last_ok ? `Última revisión: ${ago(st.last_ok)}` : 'Primera revisión en curso…'}
               {st.last_ok && st.last_count ? ` · ${st.last_count} entrenos encontrados` : ''}
             </Text>
             {st.last_error ? <Text style={[s.dim, { color: C.gold, marginTop: 6 }]}>{st.last_error}</Text> : null}
+            {expiring ? <Text style={[s.dim, { color: C.gold, marginTop: 6, fontFamily: FONT[700] }]}>⏰ {expiring}. Abajo te decimos cómo.</Text> : null}
+            {expDate ? (
+              <View style={{ marginTop: 10 }}>
+                <Text style={s.dim}>Tu llave caduca el {expDate}{st.days_left != null && st.days_left > 14 ? ` (en ${st.days_left} días)` : ''}. Te avisamos 2 semanas antes.</Text>
+                <Text style={[s.hint, { marginTop: 6 }]}>¿Elegiste otra duración en Garmin? Corrígela:</Text>
+                <DurationPicker value={null} onChange={fixDays} />
+              </View>
+            ) : null}
             <Text style={[s.hint, { marginTop: 8 }]}>
               Revisamos Garmin cada 15 minutos. Solo necesitas que tu reloj sincronice con Garmin Connect, como siempre.
               {Platform.OS !== 'android' ? ' Para tus entrenos ya no necesitas el Atajo.' : ''}
@@ -139,8 +187,9 @@ export function GarminScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
           <Step n={2} title="Crea tu llave">
             <Text style={s.dim}>
               Toca <Text style={{ fontFamily: FONT[800], color: C.text }}>Create Key</Text>, acepta los términos y elige que dure{' '}
-              <Text style={{ fontFamily: FONT[800], color: C.text }}>1 año</Text>.
+              <Text style={{ fontFamily: FONT[800], color: C.text }}>1 año</Text>. Si elegiste otra duración, márcala aquí para avisarte antes de que caduque:
             </Text>
+            <DurationPicker value={days} onChange={setDays} />
           </Step>
           <Step n={3} title="Cópiala y regresa aquí">
             <Text style={s.dim}>Garmin la muestra una sola vez: cópiala completa.</Text>
@@ -151,7 +200,7 @@ export function GarminScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
           {!st.linked ? <ErrorText>{error}</ErrorText> : null}
           {!st.linked && msg ? <Text style={[s.dim, { color: C.accent, marginTop: 8 }]}>{msg}</Text> : null}
           <Text style={[s.hint, { marginTop: 12 }]}>
-            Tu llave es como una contraseña: solo la usa el servidor del reto para leer tus entrenos y nunca se muestra a nadie. Garmin te avisa por correo antes de que caduque.
+            Tu llave es como una contraseña: solo la usa el servidor del reto para leer tus entrenos y nunca se muestra a nadie. Te avisamos 2 semanas antes de que caduque.
           </Text>
         </Card>
       </ScrollView>
@@ -168,17 +217,19 @@ export function GarminCard({ profile, nav }: { profile: Profile; nav: Nav }) {
   if (!st) return null;
   return (
     <Pressable onPress={() => { tap(); nav.push({ name: 'garmin' }); }}>
-      <Card style={st.linked && st.last_error ? { borderColor: C.gold } : undefined}>
+      <Card style={st.linked && (st.last_error || expiryText(st)) ? { borderColor: C.gold } : undefined}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Text style={{ fontSize: 26 }}>⌚</Text>
           <View style={{ flex: 1 }}>
             <Text style={[s.body, { fontFamily: FONT[700] }]}>
-              {!st.linked ? '¿Usas Garmin? Conéctalo directo' : st.last_error ? 'Garmin necesita atención' : 'Garmin conectado'}
+              {!st.linked ? '¿Usas Garmin? Conéctalo directo' : st.last_error || expiryText(st) ? 'Garmin necesita atención' : 'Garmin conectado'}
             </Text>
             <Text style={s.dim}>
               {!st.linked
                 ? 'Tus entrenos llegan solos, sin abrir nada'
-                : st.last_error
+                : expiryText(st)
+                  ? `${expiryText(st)}. Toca para renovarla.`
+                  : st.last_error
                   ? st.last_error
                   : st.last_ok
                     ? `Revisado ${ago(st.last_ok)}`
