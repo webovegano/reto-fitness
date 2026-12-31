@@ -55,7 +55,10 @@ function Spark({ values, color = C.accent, w = 120, h = 34 }: { values: (number 
   );
 }
 
-export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
+// part='progress' = pestaña Mi avance. part='today' = la parte de Hoy, Esta semana y Metas que va en Home.
+export function DashboardScreen({ profile, nav, part = 'progress', renderWeek, refreshKey }: {
+  profile: Profile; nav: Nav; part?: 'today' | 'progress'; renderWeek?: (tiles: React.ReactNode) => React.ReactNode; refreshKey?: number;
+}) {
   const [d, setD] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -89,8 +92,9 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
   }, [profile.token]);
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshKey]);
 
+  if (!d && part === 'today') return null;
   if (!d) {
     return (
       <Screen>
@@ -119,15 +123,57 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
     return `${Math.floor(r / 60)} h ${r % 60} min`;
   };
 
-  return (
-    <Screen>
-      <Header title="Mi avance" onBack={nav.canGoBack ? nav.back : undefined} />
-      <ScrollView
-        contentContainerStyle={s.content}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={C.accent} />}
-      >
-        <HealthPrompt />
-
+  const goalsModal = (
+      <Modal visible={editing !== null} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}>
+          <KeyboardScroll contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}>
+            <View style={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 36 }}>
+              <Text style={s.h2}>Metas semanales</Text>
+              <Text style={[s.dim, { marginBottom: 12 }]}>Deja vacío lo que no quieras medir. Cuentan de lunes a domingo.</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+                {GOAL_KEYS.map((k) => (
+                  <View key={k} style={{ width: '48%' }}>
+                    <Field
+                      label={`${GOALS[k].icon} ${GOALS[k].label}${GOALS[k].unit ? ` (${GOALS[k].unit})` : ''}`}
+                      value={editing?.[k] ?? ''}
+                      onChangeText={(t) => setEditing((e) => ({ ...(e ?? {}), [k]: t }))}
+                      keyboardType="decimal-pad"
+                      placeholder={`ej. ${GOALS[k].step * (k === 'workouts' ? 3 : 2)}`}
+                      maxLength={7}
+                    />
+                  </View>
+                ))}
+              </View>
+              <Button
+                title="Guardar metas"
+                onPress={async () => {
+                  const body = Object.fromEntries(
+                    GOAL_KEYS.map((k) => [k, Number((editing?.[k] ?? '').replace(',', '.')) || null]),
+                  ) as Partial<Record<GoalMetric, number | null>>;
+                  try {
+                    await api.setMyGoals(profile.token, body);
+                    setEditing(null);
+                    load();
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              />
+              <Button title="Cancelar" kind="ghost" onPress={() => setEditing(null)} style={{ marginTop: 10 }} />
+            </View>
+          </KeyboardScroll>
+        </View>
+      </Modal>
+  );
+  const editGoalsBtn = (
+          <Button
+            title={goals.length ? 'Editar metas' : 'Poner metas'}
+            kind="ghost"
+            onPress={() => setEditing(Object.fromEntries(GOAL_KEYS.map((k) => [k, d.goals[k] ? String(d.goals[k]) : ''])))}
+          />
+  );
+  const hoyEl = (
+    <>
         {/* Hoy */}
         <GradientCard colors={['#1D2716', '#171B22']}>
           <Text style={s.h2}>Hoy</Text>
@@ -156,6 +202,10 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
           </View>
         </GradientCard>
 
+    </>
+  );
+  const metasEl = (
+    <>
         {/* Metas */}
         <Card>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -186,18 +236,15 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
               })}
             </View>
           )}
-          <Button
-            title={goals.length ? 'Editar metas' : 'Poner metas'}
-            kind="ghost"
-            onPress={() => setEditing(Object.fromEntries(GOAL_KEYS.map((k) => [k, d.goals[k] ? String(d.goals[k]) : ''])))}
-          />
+          {editGoalsBtn}
         </Card>
 
-        {/* Semana vs semana pasada */}
-        <Card>
-          <Text style={s.h2}>Esta semana</Text>
-          <Text style={[s.dim, { marginBottom: 10 }]}>Desde el lunes {shortDate(d.week_start)} · comparado con el mismo tramo de la semana pasada</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+    </>
+  );
+  const weekTiles = (
+    <>
+      <Text style={[s.hint, { marginBottom: 8 }]}>Desde el lunes · comparado con el mismo tramo de la semana pasada</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
             <Tile icon="✅" label="Entrenos" value={fmtNum(w.workouts)} delta={<Delta now={w.workouts} prev={pw.workouts} />} />
             <Tile icon="⏱️" label="Minutos" value={fmtNum(w.active_min)} delta={<Delta now={w.active_min} prev={pw.active_min} />} />
             <Tile icon="💪" label="Esfuerzo" value={fmtNum(w.effort)} unit="pts" delta={<Delta now={w.effort} prev={pw.effort} />} />
@@ -207,6 +254,42 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
             {w.walk_km || pw.walk_km ? <Tile icon="🚶" label="Caminando" value={fmtNum(w.walk_km, 1)} unit="km" delta={<Delta now={w.walk_km} prev={pw.walk_km} />} /> : null}
             {w.steps || pw.steps ? <Tile icon="👟" label="Pasos" value={fmtNum(w.steps)} delta={<Delta now={w.steps} prev={pw.steps} />} /> : null}
           </View>
+    </>
+  );
+  const extras = (
+    <>
+      {party ? <Confetti onDone={() => setParty(false)} /> : null}
+      {goalsModal}
+    </>
+  );
+  if (part === 'today') {
+    return (
+      <>
+        {hoyEl}
+        {renderWeek ? renderWeek(weekTiles) : null}
+        {metasEl}
+        {extras}
+      </>
+    );
+  }
+
+  return (
+    <Screen>
+      <Header title="Mi avance" onBack={nav.canGoBack ? nav.back : undefined} />
+      <ScrollView
+        contentContainerStyle={s.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={C.accent} />}
+      >
+        <HealthPrompt />
+
+        {/* Metas semanales: se ven en Home; aquí se editan */}
+        <Card>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={[s.h2, { marginBottom: 0 }]}>🎯 Metas semanales</Text>
+            {d.streak > 0 ? <Text style={{ color: C.gold, fontFamily: FONT[800] }}>🔥 {d.streak} sem.</Text> : null}
+          </View>
+          <Text style={[s.dim, { marginTop: 4 }]}>{goals.length ? `${goals.length} meta${goals.length === 1 ? '' : 's'} activa${goals.length === 1 ? '' : 's'} · su avance sale en Home` : 'Entrenos, minutos, km o pasos por semana.'}</Text>
+          {editGoalsBtn}
         </Card>
 
         {/* Tendencia */}
@@ -395,48 +478,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
         <ErrorText>{error}</ErrorText>
       </ScrollView>
 
-      {party ? <Confetti onDone={() => setParty(false)} /> : null}
-
-      <Modal visible={editing !== null} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}>
-          <KeyboardScroll contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}>
-            <View style={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 36 }}>
-              <Text style={s.h2}>Metas semanales</Text>
-              <Text style={[s.dim, { marginBottom: 12 }]}>Deja vacío lo que no quieras medir. Cuentan de lunes a domingo.</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
-                {GOAL_KEYS.map((k) => (
-                  <View key={k} style={{ width: '48%' }}>
-                    <Field
-                      label={`${GOALS[k].icon} ${GOALS[k].label}${GOALS[k].unit ? ` (${GOALS[k].unit})` : ''}`}
-                      value={editing?.[k] ?? ''}
-                      onChangeText={(t) => setEditing((e) => ({ ...(e ?? {}), [k]: t }))}
-                      keyboardType="decimal-pad"
-                      placeholder={`ej. ${GOALS[k].step * (k === 'workouts' ? 3 : 2)}`}
-                      maxLength={7}
-                    />
-                  </View>
-                ))}
-              </View>
-              <Button
-                title="Guardar metas"
-                onPress={async () => {
-                  const body = Object.fromEntries(
-                    GOAL_KEYS.map((k) => [k, Number((editing?.[k] ?? '').replace(',', '.')) || null]),
-                  ) as Partial<Record<GoalMetric, number | null>>;
-                  try {
-                    await api.setMyGoals(profile.token, body);
-                    setEditing(null);
-                    load();
-                  } catch (e) {
-                    setError((e as Error).message);
-                  }
-                }}
-              />
-              <Button title="Cancelar" kind="ghost" onPress={() => setEditing(null)} style={{ marginTop: 10 }} />
-            </View>
-          </KeyboardScroll>
-        </View>
-      </Modal>
+      {extras}
     </Screen>
   );
 }

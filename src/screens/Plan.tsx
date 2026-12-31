@@ -3,6 +3,7 @@ import { AppState, Linking, Pressable, Switch, View } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { PlanReviewCard } from '../Review';
+import { CalendarSection } from './Calendar';
 import { SessionEditor, type EditTarget } from '../SessionEditor';
 import { api, type Plan, type Profile, type Sport } from '../api';
 import { DatePicker } from '../DatePicker';
@@ -50,21 +51,24 @@ export function PlanScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
   }, [profile.token]);
   useEffect(() => { load(); }, [load]);
 
-  if (plan === undefined) return <Screen><Header title="Mi plan" onBack={nav.back} /><Loading /></Screen>;
+  if (plan === undefined) return <Screen><Header title="Mi plan" onBack={nav.canGoBack ? nav.back : undefined} /><Loading /></Screen>;
   if (!plan || editing) {
     return <PlanWizard profile={profile} nav={nav} prev={plan?.config as Partial<PlanConfig> | undefined}
       onCancel={plan ? () => setEditing(false) : undefined}
       onSaved={(p) => { setPlan(p); setEditing(false); }} />;
   }
-  return <PlanView profile={profile} nav={nav} plan={plan} setPlan={setPlan} onRedo={() => setEditing(true)} error={error} />;
+  return <PlanView profile={profile} nav={nav} plan={plan} setPlan={setPlan} onRedo={() => setEditing(true)} error={error} reload={load} />;
 }
 
-function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Profile; nav: Nav; plan: Plan; setPlan: (p: Plan | null) => void; onRedo: () => void; error: string | null }) {
+function PlanView({ profile, nav, plan, setPlan, onRedo, error, reload }: { profile: Profile; nav: Nav; plan: Plan; setPlan: (p: Plan | null) => void; onRedo: () => void; error: string | null; reload: () => void }) {
+  const [calKey, setCalKey] = useState(0);
   return (
     <Screen>
-      <Header title="Mi plan" onBack={nav.back} />
+      <Header title="Mi plan" onBack={nav.canGoBack ? nav.back : undefined} />
       <KeyboardScroll contentContainerStyle={s.content}>
-        <PlanBody profile={profile} nav={nav} plan={plan} setPlan={setPlan} onRedo={onRedo} error={error} />
+        <CalendarSection profile={profile} nav={nav} refreshKey={calKey} onChanged={reload} />
+        <Text style={[s.h2, { marginTop: 4 }]}>📋 Plan completo</Text>
+        <PlanBody profile={profile} nav={nav} plan={plan} setPlan={(p) => { setPlan(p); setCalKey((k) => k + 1); }} onRedo={onRedo} error={error} />
       </KeyboardScroll>
     </Screen>
   );
@@ -358,7 +362,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
 
   return (
     <Screen>
-      <Header title="Crear mi plan" onBack={onCancel ?? nav.back} />
+      <Header title="Crear mi plan" onBack={onCancel ?? (nav.canGoBack ? nav.back : undefined)} />
       <KeyboardScroll contentContainerStyle={s.content}>
         <Card>
           <Label>¿Qué quieres lograr?</Label>

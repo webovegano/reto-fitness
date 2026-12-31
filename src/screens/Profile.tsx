@@ -7,6 +7,8 @@ import { api, type Activity, type Profile } from '../api';
 import { dateTime } from '../dates';
 import { confirm, copy, notify } from '../platform';
 import { VersionCard } from '../Update';
+import { ConnectionCard } from './ConnectionCard';
+import { useGear } from '../gear';
 import { Button, C, Card, Chips, ErrorText, Header, Loading, Screen, s, sportIcon, sportLabel, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 import { RouteThumb } from '../RouteMap';
@@ -15,8 +17,9 @@ import { AlertsCard } from './AlertsCard';
 import { GarminCard } from './Garmin';
 
 export function ProfileScreen({
-  profile, nav, onSaved, onLogout,
-}: { profile: Profile; nav: Nav; onSaved: (p: Profile) => void; onLogout: () => void }) {
+  profile, nav, onSaved, onLogout, reloadProfile,
+}: { profile: Profile; nav: Nav; onSaved: (p: Profile) => void; onLogout: () => void; reloadProfile: () => Promise<void> }) {
+  const gear = useGear(profile);
   return (
     <Screen>
       <Header title="Perfil" onBack={nav.canGoBack ? nav.back : undefined} />
@@ -43,7 +46,7 @@ export function ProfileScreen({
             <Text style={s.dim}>Cambia qué cel o reloj usas y sigue los pasos para que tus entrenos lleguen solos.</Text>
           </Card>
         </Pressable>
-        <GarminCard profile={profile} nav={nav} />
+        <ConnectionCard profile={profile} nav={nav} reloadProfile={reloadProfile} />
 
         <Card>
           <Text style={s.h2}>Código personal</Text>
@@ -59,8 +62,12 @@ export function ProfileScreen({
           <Button title="Copiar código" kind="ghost" onPress={() => copy(profile.token, 'Código copiado')} />
         </Card>
 
-        <Button title="Atajo de iPhone" kind="ghost" onPress={() => nav.push({ name: 'shortcut' })} />
-        <View style={{ height: 10 }} />
+        {gear?.phone !== 'android' ? (
+          <>
+            <Button title="Atajo de iPhone" kind="ghost" onPress={() => nav.push({ name: 'shortcut' })} />
+            <View style={{ height: 10 }} />
+          </>
+        ) : null}
         <Button
           title="Cerrar sesión en este teléfono"
           kind="danger"

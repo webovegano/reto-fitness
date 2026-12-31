@@ -1,18 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { api, type CalendarData, type Plan, type PlanSession, type Profile } from '../api';
-import { AutoReviewCard } from '../Review';
-import { UpdateBanner } from '../Update';
-import { GuideCard } from './Guide';
-import { PlanBody } from './Plan';
-import { isIOSWeb, isStandaloneWeb } from '../platform';
+import { Pressable, View } from 'react-native';
+import { api, type CalendarData, type PlanSession, type Profile } from '../api';
 import { weekStart } from '../plan';
-import { autoSyncOnce } from '../autosync';
 import { addDays, parseYmd, ymd } from '../dates';
 import { tap } from '../haptics';
 import type { Nav } from '../nav';
 import { KIND_ICON, type Kind } from '../plan';
-import { Button, C, Card, ErrorText, FONT, fmtNum, Header, s, Screen, sportIcon, sportLabel, Text } from '../ui';
+import { Button, C, Card, ErrorText, FONT, fmtNum, s, sportIcon, sportLabel, Text } from '../ui';
 import { SessionEditor, type EditTarget } from '../SessionEditor';
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -30,27 +24,16 @@ function effortColor(t: number) {
 export { sessionStatus } from '../adjust';
 import { sessionStatus } from '../adjust';
 
-export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
+// Calendario del mes (entrenos + plan), su resumen y el detalle del día que toques. Va en la pestaña «Mi plan».
+export function CalendarSection({ profile, nav, refreshKey, onChanged }: { profile: Profile; nav: Nav; refreshKey?: number; onChanged?: () => void }) {
   const today = ymd(new Date());
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [data, setData] = useState<CalendarData | null>(null);
   const [sel, setSel] = useState(today);
   const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [edit, setEdit] = useState<EditTarget>(null);
-  const [plan, setPlan] = useState<Plan | null | undefined>(undefined);
-  const [week, setWeek] = useState<CalendarData | null>(null);
-  const hasPlan = !!plan;
-  const wk0 = weekStart(today), wk1 = ymd(addDays(parseYmd(wk0), 6));
-  const loadPlan = useCallback(async () => {
-    try {
-      const [p, w] = await Promise.all([api.planGet(profile.token), api.calendarRange(profile.token, wk0, wk1)]);
-      setPlan(p); setWeek(w);
-    } catch { setPlan((x) => (x === undefined ? null : x)); }
-  }, [profile.token, wk0, wk1]);
-  useEffect(() => { loadPlan(); }, [loadPlan]);
-  // Al abrir la app: trae tus entrenos nuevos (Health Connect) y refresca
-  useEffect(() => { autoSyncOnce(profile.token).then((r) => { if (r.inserted) { load(); loadPlan(); } }).catch(() => {}); }, [profile.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [hasPlan, setHasPlan] = useState(false);
+  useEffect(() => { api.planGet(profile.token).then((p) => setHasPlan(!!p)).catch(() => {}); }, [profile.token, refreshKey]);
 
   const from = ymd(month);
   const to = ymd(new Date(month.getFullYear(), month.getMonth() + 1, 0));
@@ -62,8 +45,7 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
       setError((e as Error).message);
     }
   }, [profile.token, from, to]);
-  useEffect(() => { load(); }, [load]);
-  const reloadAll = useCallback(async () => { await Promise.all([load(), loadPlan()]); }, [load, loadPlan]);
+  useEffect(() => { load(); }, [load, refreshKey]);
 
   const byDay = useMemo(() => {
     const m: Record<string, { acts: CalendarData['activities']; plan: PlanSession[]; trimp: number }> = {};
@@ -88,20 +70,7 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
   const selDate = parseYmd(sel);
 
   return (
-    <Screen>
-      <Header title={`Hola, ${(profile.name ?? '').split(' ')[0]} 👋`} />
-      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reloadAll(); setRefreshing(false); }} tintColor={C.accent} />}>
-        {isIOSWeb() && !isStandaloneWeb() ? (
-          <Card style={{ borderColor: C.accent }}>
-            <Text style={s.body}>📲 Instálala como app: toca <Text style={{ fontFamily: FONT[800] }}>Compartir</Text> en Safari → <Text style={{ fontFamily: FONT[800] }}>Agregar a inicio</Text>.</Text>
-          </Card>
-        ) : null}
-        <UpdateBanner />
-        <GuideCard nav={nav} />
-        <AutoReviewCard profile={profile} nav={nav} />
-
-        <WeekCard week={week} hasPlan={hasPlan} today={today} wk0={wk0} onEdit={setEdit} onAdd={(d) => setEdit({ newDay: d })} nav={nav} loading={plan === undefined} />
-
+    <>
         <Text style={[s.h2, { marginTop: 4 }]}>📅 Calendario</Text>
         <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -211,22 +180,15 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
         ) : null}
 
 
-        {plan ? (
-          <>
-            <Text style={[s.h2, { marginTop: 4 }]}>📋 Mi plan completo</Text>
-            <PlanBody profile={profile} nav={nav} plan={plan} setPlan={(p) => { setPlan(p); load(); loadPlan(); }} compact />
-          </>
-        ) : null}
-      </ScrollView>
-      <SessionEditor profile={profile} target={edit} onClose={() => setEdit(null)} onSaved={() => reloadAll()} />
-    </Screen>
+      <SessionEditor profile={profile} target={edit} onClose={() => setEdit(null)} onSaved={() => { load(); onChanged?.(); }} />
+    </>
   );
 }
 
 // «Esta semana»: lo planeado y lo hecho de lunes a domingo
-function WeekCard({ week, hasPlan, today, wk0, onEdit, onAdd, nav, loading }: {
+export function WeekCard({ week, hasPlan, today, wk0, onEdit, onAdd, nav, loading, extra }: {
   week: CalendarData | null; hasPlan: boolean; today: string; wk0: string; loading: boolean;
-  onEdit: (t: EditTarget) => void; onAdd: (day: string) => void; nav: Nav;
+  onEdit: (t: EditTarget) => void; onAdd: (day: string) => void; nav: Nav; extra?: React.ReactNode;
 }) {
   if (loading) return null;
   const days = Array.from({ length: 7 }, (_, i) => ymd(addDays(parseYmd(wk0), i)));
@@ -241,6 +203,7 @@ function WeekCard({ week, hasPlan, today, wk0, onEdit, onAdd, nav, loading }: {
     return (
       <Card style={{ borderColor: C.accent }}>
         <Text style={s.h2}>🗓️ Esta semana</Text>
+        {extra}
         <Text style={s.dim}>Aún no tienes plan de entrenamiento. Dinos tu meta (una carrera, un triatlón, bajar de peso…) y te armamos uno que se ajusta cada 2 semanas.</Text>
         <Button title="📋 Armar mi plan" onPress={() => nav.push({ name: 'plan' })} style={{ marginTop: 12 }} />
       </Card>
@@ -297,6 +260,12 @@ function WeekCard({ week, hasPlan, today, wk0, onEdit, onAdd, nav, loading }: {
         <Pressable onPress={() => { tap(); onAdd(today); }} style={{ paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line }}>
           <Text style={{ color: C.accent, fontFamily: FONT[700] }}>＋ Agregar sesión</Text>
         </Pressable>
+      ) : null}
+      {extra ? (
+        <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line }}>
+          <Text style={[s.body, { fontFamily: FONT[800], marginBottom: 2 }]}>Totales de la semana</Text>
+          {extra}
+        </View>
       ) : null}
     </Card>
   );
