@@ -43,6 +43,23 @@ export function reviewStats(plan: Plan, today = ymd(new Date())): ReviewStats {
   return { planned, done, ratio: planned > 0 ? done / planned : null, fatigue, fatigueScore: score };
 }
 
+// ¿Vale la pena actualizar? Solo si te alejaste del plan o hay señales de cansancio.
+export function reviewDecision(plan: Plan, today = ymd(new Date())): { needed: boolean; message: string; stats: ReviewStats } {
+  const st = reviewStats(plan, today);
+  const w = plan.wellness;
+  const hasSignals = !!(w && (w.hrv7 || w.rhr7 || w.bb7));
+  if (st.fatigueScore >= 1) return { needed: true, message: '', stats: st };
+  if (st.ratio == null) {
+    return { needed: false, stats: st, message: 'Todavía no hay suficientes entrenos registrados en estas 2 semanas para cambiar algo, así que seguimos con tu plan tal cual.' };
+  }
+  if (st.ratio < 0.9 || st.ratio > 1.25) return { needed: true, message: '', stats: st };
+  const pct = Math.round(st.ratio * 100);
+  return {
+    needed: false, stats: st,
+    message: `Vas genial: cumpliste ${pct}% de lo planeado${hasSignals ? ' y tus señales de recuperación (HRV, pulso en reposo, Body Battery) están bien' : ''}. No hay necesidad de actualizar tu plan.`,
+  };
+}
+
 const round5 = (n: number) => Math.max(10, Math.round(n / 5) * 5);
 
 export function rulesAdjust(plan: Plan, today = ymd(new Date())): { from: string; to: string; sessions: SessionInput[]; summary: string; changed: boolean } {

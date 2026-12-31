@@ -325,6 +325,8 @@ export const api = {
   planSessionDelete: (token: string, id: number) => rpc<Plan>('plan_session_delete', { p_token: token, p_id: id }),
   planAdjust: (token: string, from: string, to: string, sessions: SessionInput[], method: string, summary: string, nextReview: string | null) =>
     rpc<Plan>('plan_adjust', { p_token: token, p_from: from, p_to: to, p_sessions: sessions, p_method: method, p_summary: summary, p_next_review: nextReview }),
+  planReviewOk: (token: string, summary: string, nextReview: string | null) =>
+    rpc<Plan>('plan_review_ok', { p_token: token, p_summary: summary, p_next_review: nextReview }),
   planSnoozeReview: (token: string, days = 2) => rpc<Plan>('plan_snooze_review', { p_token: token, p_days: days }),
   planSetRemind: (token: string, on: boolean) => rpc<Plan>('plan_set_remind', { p_token: token, p_on: on }),
   calendarRange: (token: string, from: string, to: string) => rpc<CalendarData>('calendar_range', { p_token: token, p_from: from, p_to: to }),

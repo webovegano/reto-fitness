@@ -6,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { api, type Plan, type Profile } from './api';
-import { REVIEW_DAYS, reviewDue, reviewStats, reviewWindow, rulesAdjust } from './adjust';
+import { REVIEW_DAYS, reviewDecision, reviewDue, reviewStats, reviewWindow, rulesAdjust } from './adjust';
 import { aiAdjust, buildAdjustPrompt, loadAi, parseAdjust, pasteTargets, PROVIDERS } from './aiPlan';
 import { addDays, parseYmd, range, ymd } from './dates';
 import { tap } from './haptics';
@@ -22,6 +22,14 @@ export async function runReview(profile: Profile, plan: Plan, mode: 'auto' | 'ru
   const { from, to } = reviewWindow(plan, today);
   const next = ymd(addDays(parseYmd(today), REVIEW_DAYS));
   const stats = reviewStats(plan, today);
+  // Primero decide si vale la pena cambiar algo (en «Ajustar con IA» con nota siempre se ajusta)
+  if (mode !== 'ai') {
+    const d = reviewDecision(plan, today);
+    if (!d.needed) {
+      const p = await api.planReviewOk(profile.token, d.message, next);
+      return { plan: p, summary: d.message, method: 'none' };
+    }
+  }
   const wantAi = mode === 'ai' || (mode === 'auto' && plan.config.source === 'key');
   if (wantAi) {
     const ai = await loadAi();
@@ -83,17 +91,18 @@ export function AutoReviewCard({ profile, nav }: { profile: Profile; nav: Nav })
     return () => { alive = false; };
   }, [profile]);
 
-  if (working) return <Card><Text style={s.dim}>🔄 Actualizando tus próximas 2 semanas de entrenamiento…</Text></Card>;
+  if (working) return <Card><Text style={s.dim}>🔄 Revisando cómo te fue estas 2 semanas…</Text></Card>;
   if (!info) return null;
   const close = () => { tap(); AsyncStorage.setItem(SEEN, info.key).catch(() => {}); setInfo(null); };
+  const none = info.method === 'none';
   return (
     <Card style={{ borderColor: C.accent }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-        <Text style={[s.body, { fontFamily: FONT[800], flex: 1 }]}>🔄 Ajusté tus próximas 2 semanas</Text>
+        <Text style={[s.body, { fontFamily: FONT[800], flex: 1 }]}>{none ? '✅ Revisé tus últimas 2 semanas' : '🔄 Ajusté tus próximas 2 semanas'}</Text>
         <Pressable onPress={close} hitSlop={12}><Text style={{ color: C.dim, fontSize: 18 }}>✕</Text></Pressable>
       </View>
       <Text style={[s.body, { marginTop: 6, fontSize: 14 }]}>{info.summary}</Text>
-      <Text style={[s.hint, { marginTop: 4 }]}>{info.method === 'rules' || info.method === 'reglas' ? 'Con reglas' : 'Con tu IA'} · lo que tú editaste no se tocó.</Text>
+      <Text style={[s.hint, { marginTop: 4 }]}>{none ? 'Tu plan sigue igual. Te vuelvo a revisar en 2 semanas.' : `${info.method === 'rules' || info.method === 'reglas' ? 'Con reglas' : 'Con tu IA'} · lo que tú editaste no se tocó.`}</Text>
       <Button title="Ver mi plan" kind="ghost" onPress={() => { close(); nav.push({ name: 'plan' }); }} style={{ marginTop: 10 }} />
     </Card>
   );
@@ -137,7 +146,7 @@ export function PlanReviewCard({ profile, plan, setPlan }: { profile: Profile; p
   return (
     <Card>
       <Text style={s.h2}>🔄 Se ajusta cada 2 semanas</Text>
-      <Text style={s.hint}>Cada 2 semanas la app revisa lo que hiciste y tus señales de Garmin (HRV, pulso, Body Battery, sueño) y acomoda las 2 semanas que siguen. Lo que tú edites se respeta.</Text>
+      <Text style={s.hint}>Cada 2 semanas la app revisa lo que hiciste y tus señales de Garmin (HRV, pulso, Body Battery, sueño) Si vas bien, tu plan se queda igual; si te alejaste o hay cansancio, acomoda las 2 semanas que siguen. Lo que tú edites se respeta.</Text>
       {!ended ? (
         <Text style={[s.body, { marginTop: 8 }]}>Próxima actualización: <Text style={{ fontFamily: FONT[800], color: C.accent }}>{plan.next_review ? (plan.next_review <= today ? 'hoy' : shortDate(plan.next_review)) : '—'}</Text></Text>
       ) : null}
@@ -145,7 +154,7 @@ export function PlanReviewCard({ profile, plan, setPlan }: { profile: Profile; p
       <ErrorText>{error}</ErrorText>
       {!ended ? (
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
-          <Button title="Actualizar ahora" kind="ghost" onPress={() => run('rules')} loading={busy === 'rules'} disabled={!!busy} style={{ flex: 1 }} />
+          <Button title="Revisar ahora" kind="ghost" onPress={() => run('rules')} loading={busy === 'rules'} disabled={!!busy} style={{ flex: 1 }} />
           <Button title="✨ Ajustar con IA" kind={aiOpen ? 'primary' : 'ghost'} onPress={() => { tap(); setAiOpen(!aiOpen); }} disabled={!!busy} style={{ flex: 1 }} />
         </View>
       ) : null}
@@ -185,7 +194,7 @@ export function PlanReviewCard({ profile, plan, setPlan }: { profile: Profile; p
           <Text style={[s.body, { fontFamily: FONT[800] }]}>Historial de ajustes</Text>
           {(showAll ? adj : adj.slice(0, 2)).map((a, i) => (
             <View key={i} style={{ paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: C.line }}>
-              <Text style={s.dim}>{shortDate(String(a.at).slice(0, 10))} · {a.method === 'rules' ? 'reglas' : a.method === 'manual-ai' ? 'IA (pedido por ti)' : 'IA automática'}{a.from && a.to ? ` · ${range(a.from, a.to)}` : ''}</Text>
+              <Text style={s.dim}>{shortDate(String(a.at).slice(0, 10))} · {a.method === 'none' ? '✅ revisión: sin cambios' : a.method === 'rules' ? 'ajuste con reglas' : a.method === 'manual-ai' ? 'IA (pedido por ti)' : 'IA automática'}{a.from && a.to ? ` · ${range(a.from, a.to)}` : ''}</Text>
               <Text style={[s.body, { fontSize: 14 }]}>{a.summary}</Text>
             </View>
           ))}
