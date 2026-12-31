@@ -12,6 +12,7 @@ import {
   type ConnectionStatus,
 } from '../health';
 import { storage } from '../storage';
+import { showGarmin, useGear } from '../gear';
 import { Button, C, Card, ErrorText, Header, Loading, Screen, s, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 
@@ -61,15 +62,20 @@ export function ConnectionScreen({ nav }: { nav: Nav }) {
     return () => sub.remove();
   }, [check]);
 
-  const garminOk = st ? !!st.garmin : null;
-  const others = st?.origins.filter((o) => o.pkg !== 'com.garmin.android.apps.connectmobile') ?? [];
+  const gear = useGear();
+  const isGarmin = showGarmin(gear);
+  const lastOrigin = st?.origins.slice().sort((a, b) => (a.last < b.last ? 1 : -1))[0] ?? null;
+  const garminOk = st ? (isGarmin ? !!st.garmin : !!lastOrigin) : null;
+  const others = isGarmin ? st?.origins.filter((o) => o.pkg !== 'com.garmin.android.apps.connectmobile') ?? [] : [];
 
   return (
     <Screen>
-      <Header title="Conexión con Garmin" onBack={nav.back} />
+      <Header title={isGarmin ? 'Conexión con Garmin' : 'Conexión con tu reloj'} onBack={nav.back} />
       <ScrollView contentContainerStyle={s.content}>
         <Text style={[s.dim, { marginBottom: 12 }]}>
-          Tus entrenos van: reloj → Garmin Connect → Health Connect → Reto Fitness. Revisamos cada paso.
+          {isGarmin
+            ? 'Tus entrenos van: reloj → Garmin Connect → Health Connect → Reto Fitness. Revisamos cada paso.'
+            : 'Tus entrenos van: reloj → la app de tu reloj → Health Connect → Reto Fitness. Revisamos cada paso.'}
         </Text>
         <ErrorText>{error}</ErrorText>
         {!st && busy ? <Loading /> : null}
@@ -98,6 +104,7 @@ export function ConnectionScreen({ nav }: { nav: Nav }) {
               ) : null}
             </Check>
 
+            {isGarmin ? (
             <Check ok={st.permission ? garminOk : null} title="3. Garmin Connect manda datos a Health Connect">
               {st.garmin ? (
                 <P>Último dato de Garmin: {ago(st.garmin.last)}. ¡Todo conectado!</P>
@@ -117,6 +124,22 @@ export function ConnectionScreen({ nav }: { nav: Nav }) {
                 </>
               ) : null}
             </Check>
+            ) : (
+              <Check ok={st.permission ? garminOk : null} title="3. Tu reloj manda datos a Health Connect">
+                {lastOrigin ? (
+                  <P>Último dato de {lastOrigin.name}: {ago(lastOrigin.last)}. ¡Todo conectado!</P>
+                ) : st.permission ? (
+                  <>
+                    <P>No encontré datos de tu reloj de los últimos 14 días. Para conectarlo:</P>
+                    <P>1. Abre la app de tu reloj (<B>Samsung Health</B>, <B>Polar Flow</B>, <B>Zepp</B>, <B>COROS</B>…).</P>
+                    <P>2. Busca en su <B>Configuración</B> la opción <B>Health Connect</B> (a veces dice «Apps conectadas»).</P>
+                    <P>3. Actívala y <B>permite todo</B>: ejercicio, ritmo cardíaco, distancia y calorías.</P>
+                    <P>4. Sincroniza tu reloj en esa app y regresa aquí: se revisa solo.</P>
+                    <Button title="Revisar permisos en Health Connect" kind="ghost" onPress={openHealthSettings} style={{ marginTop: 6 }} />
+                  </>
+                ) : null}
+              </Check>
+            )}
 
             {st.permission ? (
               <Check ok={st.background} title="4. Sincronizar en segundo plano">
@@ -158,7 +181,7 @@ export function ConnectionScreen({ nav }: { nav: Nav }) {
                   );
                 })}
                 <Text style={s.hint}>
-                  🔒 = falta permiso: toca «Dar permisos» (o «Abrir Health Connect»). ➖ = hay permiso pero Garmin no lo manda: en Garmin Connect → Configuración → Health Connect revisa que el dato esté activado. Garmin no comparte HRV ni VO₂ máx.
+                  🔒 = falta permiso: toca «Dar permisos» (o «Abrir Health Connect»). {isGarmin ? '➖ = hay permiso pero Garmin no lo manda: en Garmin Connect → Configuración → Health Connect revisa que el dato esté activado. Garmin no comparte HRV ni VO₂ máx.' : '➖ = hay permiso pero la app de tu reloj no lo manda: revisa en su configuración de Health Connect que el dato esté activado.'}
                 </Text>
                 {diag.some((d) => !d.granted && (!d.extra || extrasOn)) ? (
                   <Button title="Dar permisos" onPress={async () => { try { await requestHealthPermission(); } catch {} check(); }} style={{ marginTop: 10 }} />

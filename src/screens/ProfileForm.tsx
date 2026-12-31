@@ -21,8 +21,8 @@ const num = (t: string) => Number(t.replace(',', '.'));
 export const autoDevice = (): Device => (Platform.OS === 'android' ? 'android' : isIOSWeb() ? 'iphone' : 'other');
 
 export function ProfileForm({
-  initial, submitLabel, onSubmit,
-}: { initial?: Profile | null; submitLabel: string; onSubmit: (p: ProfileInput) => Promise<void> }) {
+  initial, submitLabel, onSubmit, device,
+}: { initial?: Profile | null; submitLabel: string; onSubmit: (p: ProfileInput) => Promise<void>; device?: Device }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [sex, setSex] = useState<Sex>(initial?.sex ?? 'm');
   const [year, setYear] = useState(initial ? String(initial.birth_year) : '');
@@ -50,7 +50,8 @@ export function ProfileForm({
       await onSubmit({
         name: name.trim(), sex, birth_year: y, weight_kg: w,
         resting_hr: r >= 30 && r <= 120 ? r : 60, resting_hr_auto: restAuto, max_hr: m,
-        device: autoDevice(),
+        // Se respeta el cel/reloj que escogió (no se pisa con un valor genérico al editar el perfil)
+        device: device ?? initial?.device ?? autoDevice(),
       });
     } catch (e) {
       setError((e as Error).message);

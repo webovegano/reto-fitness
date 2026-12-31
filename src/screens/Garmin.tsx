@@ -1,3 +1,4 @@
+import { showGarmin, useGear } from '../gear';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -216,10 +217,12 @@ export function GarminScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
 // Tarjeta corta para Inicio y Perfil
 export function GarminCard({ profile, nav }: { profile: Profile; nav: Nav }) {
   const [st, setSt] = useState<GarminStatus | null>(null);
+  const gear = useGear(profile);
   useEffect(() => {
     api.garminStatus(profile.token).then(setSt).catch(() => {});
   }, [profile.token]);
   if (!st) return null;
+  if (!st.linked && !showGarmin(gear)) return null;   // con Apple Watch u otro reloj no se le ofrece Garmin
   return (
     <Pressable onPress={() => { tap(); nav.push({ name: 'garmin' }); }}>
       <Card style={st.linked && (st.last_error || expiryText(st)) ? { borderColor: C.gold } : undefined}>

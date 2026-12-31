@@ -13,7 +13,7 @@ import { confirm, copyText, pasteText } from '../platform';
 import { generateAiPlan, planBlocks, geminiFree, rankGemini, buildPrompt, listModels, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
 import { GOALS, KIND_ICON, LEVELS, detectGoal, generatePlan, weekStart, weeksUntil, type Goal, type Kind, type Level, type PlanConfig, type Session } from '../plan';
 import { KTextInput, Button, C, Card, Chips, ErrorText, Field, FONT, fmtNum, Header, Label, Loading, s, Screen, sportIcon, sportLabel, SPORTS, Text } from '../ui';
-import { sessionStatus } from './Calendar';
+import { sessionStatus } from '../adjust';
 
 const DOW = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const CARDIO: Sport[] = ['run', 'bike', 'walk', 'swim', 'elliptical', 'row', 'hike'];
@@ -60,6 +60,20 @@ export function PlanScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
 }
 
 function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Profile; nav: Nav; plan: Plan; setPlan: (p: Plan | null) => void; onRedo: () => void; error: string | null }) {
+  return (
+    <Screen>
+      <Header title="Mi plan" onBack={nav.back} />
+      <KeyboardScroll contentContainerStyle={s.content}>
+        <PlanBody profile={profile} nav={nav} plan={plan} setPlan={setPlan} onRedo={onRedo} error={error} />
+      </KeyboardScroll>
+    </Screen>
+  );
+}
+
+// Contenido de «Mi plan». compact = en Home: desde esta semana y unas cuantas semanas, con liga al plan completo.
+export function PlanBody({ profile, nav, plan, setPlan, onRedo, error, compact }: {
+  profile: Profile; nav: Nav; plan: Plan; setPlan: (p: Plan | null) => void; onRedo?: () => void; error?: string | null; compact?: boolean;
+}) {
   const today = ymd(new Date());
   const goal = GOALS.find((g) => g.value === plan.goal);
   const weeks = useMemo(() => {
@@ -70,13 +84,14 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
   const due = plan.sessions.filter((x) => x.day <= today);
   const done = due.filter((x) => sessionStatus(x.target, x.done ?? 0, x.day, today) === 'done').length;
   const curWeek = weekStart(today);
-  const [err, setErr] = useState(error);
+  const [err, setErr] = useState(error ?? null);
+  const [showAll, setShowAll] = useState(false);
   const [edit, setEdit] = useState<EditTarget>(null);
 
+  const curIdx = Math.max(0, weeks.findIndex(([w]) => w >= curWeek));
+  const shown = compact && !showAll ? weeks.slice(curIdx, curIdx + 3) : weeks;
   return (
-    <Screen>
-      <Header title="Mi plan" onBack={nav.back} />
-      <KeyboardScroll contentContainerStyle={s.content}>
+    <>
         <Card style={{ borderColor: C.accent }}>
           <Text style={s.h2}>{goal?.icon} {plan.goal === 'custom' ? String(plan.config.goalText ?? 'Mi meta') : goal?.label ?? plan.goal}</Text>
           {plan.config.eventDate ? <Text style={[s.body, { color: C.accent, fontFamily: FONT[700] }]}>🏁 Evento: {range(String(plan.config.eventDate), String(plan.config.eventDate)).split(' – ')[0]}</Text> : null}
@@ -95,7 +110,8 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
 
         <PlanReviewCard profile={profile} plan={plan} setPlan={setPlan} />
 
-        {weeks.map(([w, list], i) => {
+        {shown.map(([w, list]) => {
+          const i = weeks.findIndex(([x]) => x === w);
           const load = list.reduce((a, b) => a + Number(b.target), 0);
           const past = weeks[i + 1] ? weeks[i + 1][0] <= today : false;
           return (
@@ -129,19 +145,21 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
           );
         })}
 
+        {compact && weeks.length > shown.length ? (
+          <Button title={`Ver las ${weeks.length} semanas`} kind="ghost" onPress={() => { tap(); setShowAll(true); }} style={{ marginBottom: 14 }} />
+        ) : null}
         <Card>
           <Text style={s.hint}>✓ = ese día hiciste al menos 60% del esfuerzo planeado (cualquier deporte cuenta). Toca una sesión para cambiarla, moverla o borrarla; 📌 = la editaste tú y el ajuste automático la respeta.</Text>
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-            <Button title="🔁 Rehacer plan" kind="ghost" onPress={onRedo} style={{ flex: 1 }} />
+            <Button title="🔁 Rehacer plan" kind="ghost" onPress={onRedo ?? (() => nav.push({ name: 'plan' }))} style={{ flex: 1 }} />
             <Button title="Borrar plan" kind="danger" onPress={async () => {
               if (!(await confirm('¿Borrar el plan?', 'Tus entrenos no se borran; solo el plan y sus recordatorios.', 'Borrar'))) return;
               await api.planDelete(profile.token).catch(() => {}); setPlan(null);
             }} style={{ flex: 1 }} />
           </View>
         </Card>
-      </KeyboardScroll>
       <SessionEditor profile={profile} target={edit} onClose={() => setEdit(null)} onSaved={setPlan} />
-    </Screen>
+    </>
   );
 }
 

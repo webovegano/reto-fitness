@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { api, type CalendarData, type PlanSession, type Profile } from '../api';
+import { api, type CalendarData, type Plan, type PlanSession, type Profile } from '../api';
+import { AutoReviewCard } from '../Review';
+import { UpdateBanner } from '../Update';
+import { GuideCard } from './Guide';
+import { PlanBody } from './Plan';
+import { isIOSWeb, isStandaloneWeb } from '../platform';
+import { weekStart } from '../plan';
+import { autoSyncOnce } from '../autosync';
 import { addDays, parseYmd, ymd } from '../dates';
 import { tap } from '../haptics';
 import type { Nav } from '../nav';
@@ -20,12 +27,8 @@ function effortColor(t: number) {
   return '#4ADE80';
 }
 
-// ¿Cómo va una sesión del plan? (hecha si ese día hubo ≥ 60% del esfuerzo planeado)
-export function sessionStatus(target: number, done: number, day: string, today: string) {
-  if (done >= Math.max(10, target * 0.6)) return 'done';
-  if (done > 0) return 'partial';
-  return day < today ? 'missed' : 'pending';
-}
+export { sessionStatus } from '../adjust';
+import { sessionStatus } from '../adjust';
 
 export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
   const today = ymd(new Date());
@@ -35,8 +38,19 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [edit, setEdit] = useState<EditTarget>(null);
-  const [hasPlan, setHasPlan] = useState(false);
-  useEffect(() => { api.planGet(profile.token).then((p) => setHasPlan(!!p)).catch(() => {}); }, [profile.token]);
+  const [plan, setPlan] = useState<Plan | null | undefined>(undefined);
+  const [week, setWeek] = useState<CalendarData | null>(null);
+  const hasPlan = !!plan;
+  const wk0 = weekStart(today), wk1 = ymd(addDays(parseYmd(wk0), 6));
+  const loadPlan = useCallback(async () => {
+    try {
+      const [p, w] = await Promise.all([api.planGet(profile.token), api.calendarRange(profile.token, wk0, wk1)]);
+      setPlan(p); setWeek(w);
+    } catch { setPlan((x) => (x === undefined ? null : x)); }
+  }, [profile.token, wk0, wk1]);
+  useEffect(() => { loadPlan(); }, [loadPlan]);
+  // Al abrir la app: trae tus entrenos nuevos (Health Connect) y refresca
+  useEffect(() => { autoSyncOnce(profile.token).then((r) => { if (r.inserted) { load(); loadPlan(); } }).catch(() => {}); }, [profile.token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const from = ymd(month);
   const to = ymd(new Date(month.getFullYear(), month.getMonth() + 1, 0));
@@ -49,6 +63,7 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
     }
   }, [profile.token, from, to]);
   useEffect(() => { load(); }, [load]);
+  const reloadAll = useCallback(async () => { await Promise.all([load(), loadPlan()]); }, [load, loadPlan]);
 
   const byDay = useMemo(() => {
     const m: Record<string, { acts: CalendarData['activities']; plan: PlanSession[]; trimp: number }> = {};
@@ -73,8 +88,20 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
 
   return (
     <Screen>
-      <Header title="Calendario" />
-      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={C.accent} />}>
+      <Header title={`Hola, ${(profile.name ?? '').split(' ')[0]} 👋`} />
+      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await reloadAll(); setRefreshing(false); }} tintColor={C.accent} />}>
+        {isIOSWeb() && !isStandaloneWeb() ? (
+          <Card style={{ borderColor: C.accent }}>
+            <Text style={s.body}>📲 Instálala como app: toca <Text style={{ fontFamily: FONT[800] }}>Compartir</Text> en Safari → <Text style={{ fontFamily: FONT[800] }}>Agregar a inicio</Text>.</Text>
+          </Card>
+        ) : null}
+        <UpdateBanner />
+        <GuideCard nav={nav} />
+        <AutoReviewCard profile={profile} nav={nav} />
+
+        <WeekCard week={week} hasPlan={hasPlan} today={today} wk0={wk0} onEdit={setEdit} onAdd={(d) => setEdit({ newDay: d })} nav={nav} loading={plan === undefined} />
+
+        <Text style={[s.h2, { marginTop: 4 }]}>📅 Calendario</Text>
         <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
             <Pressable onPress={() => go(-1)} hitSlop={12} style={{ padding: 6 }}><Text style={{ color: C.text, fontSize: 24 }}>‹</Text></Pressable>
@@ -174,14 +201,97 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
           <Text style={s.h2}>{MONTHS[month.getMonth()]}</Text>
           <Text style={s.body}>{totals.n} entrenos · {fmtNum(totals.min)} min · {fmtNum(totals.trimp)} pts de esfuerzo</Text>
           {planDue ? <Text style={[s.dim, { marginTop: 4 }]}>Plan: {planDone} de {planDue} sesiones cumplidas ({Math.round((planDone / planDue) * 100)}%)</Text> : null}
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-            <Button title="📋 Mi plan" onPress={() => nav.push({ name: 'plan' })} style={{ flex: 1 }} />
-            <Button title="📆 A mi calendario" kind="ghost" onPress={() => nav.push({ name: 'calendarLink' })} style={{ flex: 1.4 }} />
-          </View>
+          <Button title="📆 Pasarlo al calendario de mi cel" kind="ghost" onPress={() => nav.push({ name: 'calendarLink' })} style={{ marginTop: 12 }} />
         </Card>
+
+        {plan ? (
+          <>
+            <Text style={[s.h2, { marginTop: 4 }]}>📋 Mi plan completo</Text>
+            <PlanBody profile={profile} nav={nav} plan={plan} setPlan={(p) => { setPlan(p); load(); loadPlan(); }} compact />
+          </>
+        ) : null}
       </ScrollView>
-      <SessionEditor profile={profile} target={edit} onClose={() => setEdit(null)} onSaved={() => load()} />
+      <SessionEditor profile={profile} target={edit} onClose={() => setEdit(null)} onSaved={() => reloadAll()} />
     </Screen>
+  );
+}
+
+// «Esta semana»: lo planeado y lo hecho de lunes a domingo
+function WeekCard({ week, hasPlan, today, wk0, onEdit, onAdd, nav, loading }: {
+  week: CalendarData | null; hasPlan: boolean; today: string; wk0: string; loading: boolean;
+  onEdit: (t: EditTarget) => void; onAdd: (day: string) => void; nav: Nav;
+}) {
+  if (loading) return null;
+  const days = Array.from({ length: 7 }, (_, i) => ymd(addDays(parseYmd(wk0), i)));
+  const acts = week?.activities ?? [], ses = week?.sessions ?? [];
+  const trimpOf = (d: string) => acts.filter((a) => a.day === d).reduce((x, a) => x + (Number(a.trimp) || 0), 0);
+  // Cuentan los días que ya pasaron, y hoy solo si ya lo cumpliste
+  const isDone = (x: PlanSession) => sessionStatus(x.target, trimpOf(x.day), x.day, today) === 'done';
+  const due = ses.filter((x) => x.day < today || (x.day === today && isDone(x)));
+  const done = due.filter(isDone).length;
+  const planned = ses.reduce((a, b) => a + Number(b.target), 0), did = acts.reduce((a, b) => a + (Number(b.trimp) || 0), 0);
+  if (!hasPlan && !acts.length) {
+    return (
+      <Card style={{ borderColor: C.accent }}>
+        <Text style={s.h2}>🗓️ Esta semana</Text>
+        <Text style={s.dim}>Aún no tienes plan de entrenamiento. Dinos tu meta (una carrera, un triatlón, bajar de peso…) y te armamos uno que se ajusta cada 2 semanas.</Text>
+        <Button title="📋 Armar mi plan" onPress={() => nav.push({ name: 'plan' })} style={{ marginTop: 12 }} />
+      </Card>
+    );
+  }
+  return (
+    <Card style={{ borderColor: C.accent }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <Text style={s.h2}>🗓️ Esta semana</Text>
+        <Text style={s.hint}>{fmtNum(did)} de {fmtNum(planned)} pts</Text>
+      </View>
+      {hasPlan && due.length ? <Text style={[s.dim, { marginBottom: 6 }]}>Llevas {done} de {due.length} sesiones cumplidas</Text> : null}
+      {planned > 0 ? (
+        <View style={{ height: 6, backgroundColor: C.line, borderRadius: 3, overflow: 'hidden', marginBottom: 8 }}>
+          <View style={{ height: 6, width: `${Math.min(100, Math.round((did / planned) * 100))}%`, backgroundColor: C.accent }} />
+        </View>
+      ) : null}
+      {days.map((d) => {
+        const dt = parseYmd(d);
+        const list = ses.filter((x) => x.day === d), dayActs = acts.filter((a) => a.day === d);
+        const t = trimpOf(d);
+        const isToday = d === today;
+        return (
+          <View key={d} style={{ flexDirection: 'row', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.line }}>
+            <View style={{ width: 40 }}>
+              <Text style={{ color: isToday ? C.accent : C.dim, fontFamily: FONT[800], fontSize: 12 }}>{isToday ? 'HOY' : DAYNAME[dt.getDay()].slice(0, 3).toUpperCase()}</Text>
+              <Text style={{ color: isToday ? C.accent : C.text, fontFamily: FONT[700] }}>{dt.getDate()}</Text>
+            </View>
+            <View style={{ flex: 1, gap: 4 }}>
+              {list.map((x) => {
+                const st = sessionStatus(x.target, t, x.day, today);
+                return (
+                  <Pressable key={x.id} onPress={() => { tap(); onEdit({ session: x }); }} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={[s.body, { flex: 1, fontSize: 15, opacity: st === 'missed' ? 0.55 : 1 }]} numberOfLines={1}>
+                      {KIND_ICON[x.kind as Kind] ?? '•'} {x.title} <Text style={s.dim}>· {x.minutes} min{x.edited ? ' · 📌' : ''}</Text>
+                    </Text>
+                    <Text style={{ color: st === 'done' ? C.accent : st === 'partial' ? C.gold : C.dim, fontFamily: FONT[700], fontSize: 13, marginLeft: 6 }}>
+                      {st === 'done' ? '✓' : st === 'partial' ? '½' : st === 'missed' ? '–' : '›'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              {dayActs.map((a) => (
+                <Pressable key={`a${a.id}`} onPress={() => nav.push({ name: 'activity', id: a.id })}>
+                  <Text style={[s.dim, { color: C.text }]}>✅ {sportIcon(a.sport)} {sportLabel(a.sport)} · {a.minutes} min · {fmtNum(a.trimp)} pts</Text>
+                </Pressable>
+              ))}
+              {!list.length && !dayActs.length ? <Text style={s.dim}>{hasPlan ? 'Descanso' : '—'}</Text> : null}
+            </View>
+          </View>
+        );
+      })}
+      {hasPlan ? (
+        <Pressable onPress={() => { tap(); onAdd(today); }} style={{ paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line }}>
+          <Text style={{ color: C.accent, fontFamily: FONT[700] }}>＋ Agregar sesión</Text>
+        </Pressable>
+      ) : null}
+    </Card>
   );
 }
 

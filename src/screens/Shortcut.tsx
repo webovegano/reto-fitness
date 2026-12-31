@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { KeyboardScroll } from '../KeyboardScroll';
+import { showGarmin, useGear } from '../gear';
 import { RPC_INGEST_URL, SUPABASE_ANON_KEY, api, type Profile } from '../api';
 import { ago } from '../dates';
 import { copy } from '../platform';
@@ -39,6 +40,8 @@ const P = ({ children }: { children: React.ReactNode }) => <Text style={[s.dim, 
 
 export function ShortcutScreen({ profile, nav }: { profile: Profile; nav: Nav }) {
   const [link, setLink] = useState<string | null | undefined>(undefined);
+  const gear = useGear(profile);
+  const w = gear?.watch ?? null;
   const [manual, setManual] = useState(false);
   const [newLink, setNewLink] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -61,12 +64,14 @@ export function ShortcutScreen({ profile, nav }: { profile: Profile; nav: Nav })
           </Text>
         </Card>
 
-        <Pressable onPress={() => nav.push({ name: 'garmin' })}>
-          <Card style={{ borderColor: C.accent }}>
-            <Text style={[s.body, { fontFamily: FONT[700] }]}>⌚ ¿Tu reloj es Garmin?</Text>
-            <Text style={s.dim}>No necesitas el Atajo: conecta Garmin directo y tus entrenos llegan solos. Toca aquí.</Text>
-          </Card>
-        </Pressable>
+        {showGarmin(gear) ? (
+          <Pressable onPress={() => nav.push({ name: 'garmin' })}>
+            <Card style={{ borderColor: C.accent }}>
+              <Text style={[s.body, { fontFamily: FONT[700] }]}>⌚ ¿Tu reloj es Garmin?</Text>
+              <Text style={s.dim}>No necesitas el Atajo: conecta Garmin directo y tus entrenos llegan solos. Toca aquí.</Text>
+            </Card>
+          </Pressable>
+        ) : null}
 
         {link ? (
           <Card style={{ borderColor: C.accent }}>
@@ -185,12 +190,13 @@ export function ShortcutScreen({ profile, nav }: { profile: Profile; nav: Nav })
         <Card>
           <Text style={s.h2}>Que corra solo</Text>
           <P>Atajos → <B>Automatización</B> → ＋, y en cada una elige <B>Ejecutar inmediatamente</B> y el atajo «Reto Fitness»:</P>
-          <P>• <B>Apple Watch:</B> «Entrenamiento del Apple Watch» → Termina → Cualquier entrenamiento.</P>
-          <P>• <B>Garmin:</B> «App» → Garmin Connect → Se cierra (tu entreno ya se sincronizó a Salud).</P>
+          {w === null || w === 'apple' ? <P>• <B>Apple Watch:</B> «Entrenamiento del Apple Watch» → Termina → Cualquier entrenamiento.</P> : null}
+          {w === null || w === 'garmin' ? <P>• <B>Garmin:</B> «App» → Garmin Connect → Se cierra (tu entreno ya se sincronizó a Salud).</P> : null}
+          {w === 'other' ? <P>• <B>Tu reloj:</B> «App» → la app de tu reloj → Se cierra (cuando ya sincronizó a Salud).</P> : null}
           <P>• <B>Respaldo:</B> «Hora del día» a las 9:00, 14:00, 19:00 y 22:00, diario (una automatización por hora).</P>
           <Text style={[s.hint, { marginTop: 6 }]}>
             Con el iPhone bloqueado, iOS a veces no deja leer Salud; por eso conviene que alguna corra cuando sueles usar el cel.
-            Si eres de Garmin: en Garmin Connect activa Configuración → Apple Salud.
+            {w === null || w === 'garmin' ? ' Si eres de Garmin: en Garmin Connect activa Configuración → Apple Salud.' : ''}
           </Text>
         </Card>
       </KeyboardScroll>

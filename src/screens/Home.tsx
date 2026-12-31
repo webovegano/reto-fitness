@@ -5,18 +5,14 @@ import { AlertsCard } from './AlertsCard';
 import { EmptyState } from '../art';
 import { HealthPrompt } from './HealthPrompt';
 import { GarminCard } from './Garmin';
-import { GuideCard } from './Guide';
-import { TodayPlanCard } from './Calendar';
-import { AutoReviewCard } from '../Review';
-import { UpdateBanner } from '../Update';
 import { ago, challengeStatus, range } from '../dates';
 import { checkConnection, healthSupported, syncHealth, type ConnectionStatus } from '../health';
-import { isIOSWeb, isStandaloneWeb } from '../platform';
+import { autoSyncOnce } from '../autosync';
+import { showGarmin, useGear } from '../gear';
 import { storage } from '../storage';
 import { Button, C, Card, ErrorText, Header, Loading, METRICS, Screen, s, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 
-const AUTO_SYNC_MS = 15 * 60 * 1000;
 
 export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: Nav; reloadProfile: () => Promise<void> }) {
   const [list, setList] = useState<Challenge[] | null>(null);
@@ -79,21 +75,21 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
     if (!didAuto.current) {
       didAuto.current = true;
       (async () => {
-        // Con Garmin directo (API) no se toca Health Connect
-        let direct = await storage.getGarminDirect();
-        try {
-          direct = (await api.garminStatus(profile.token)).linked;
-          storage.setGarminDirect(direct);
-        } catch {}
-        setGarminDirect(direct);
-        if (direct || !healthSupported) return;
-        const t = await storage.getLastSync();
-        if (Date.now() - t > AUTO_SYNC_MS) runSync();
-        else refreshConn();
+        const r = await autoSyncOnce(profile.token);
+        setGarminDirect(r.direct);
+        if (r.ran) {
+          if (r.error) setSync({ busy: false, msg: null, err: r.error });
+          else setSync({ busy: false, err: null, msg: r.found === 0 ? 'No encontré entrenos de los últimos 30 días en Health Connect.' : `${r.found} entrenos revisados · ${r.inserted} nuevos` });
+          await reloadProfile();
+        }
+        refreshConn();
       })();
     }
-  }, [load, loadNews, runSync, refreshConn, profile.token]);
+  }, [load, loadNews, refreshConn, profile.token, reloadProfile]);
   const useHC = healthSupported && garminDirect === false;
+  const gear = useGear(profile);
+  const isGarmin = showGarmin(gear);
+  const srcLast = conn ? (isGarmin ? conn.garmin?.last : conn.origins.slice().sort((a, b) => (a.last < b.last ? 1 : -1))[0]?.last) ?? null : null;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -103,27 +99,11 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
 
   return (
     <Screen>
-      <Header title={`Hola, ${profile.name.split(' ')[0]} 👋`} />
+      <Header title="Retos" />
       <ScrollView
         contentContainerStyle={s.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.accent} />}
       >
-        {isIOSWeb() && !isStandaloneWeb() ? (
-          <Card style={{ borderColor: C.accent }}>
-            <Text style={s.body}>
-              📲 Instálala como app: toca <Text style={{ fontFamily: FONT[800] }}>Compartir</Text> en Safari →{' '}
-              <Text style={{ fontFamily: FONT[800] }}>Agregar a inicio</Text>.
-            </Text>
-          </Card>
-        ) : null}
-
-        <UpdateBanner />
-
-        <GuideCard nav={nav} />
-
-        <AutoReviewCard profile={profile} nav={nav} />
-        <TodayPlanCard profile={profile} nav={nav} />
-
         {garminDirect ? null : <HealthPrompt />}
 
         {news.length ? (
@@ -175,14 +155,14 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
             <>
               {conn ? (
                 <Pressable onPress={() => nav.push({ name: 'connection' })} style={{ marginTop: 8 }}>
-                  <Text style={[s.dim, { color: conn.garmin ? C.accent : C.gold, fontFamily: FONT[700] }]}>
-                    {conn.garmin
-                      ? `✅ Garmin conectado · último dato ${ago(conn.garmin.last)}`
+                  <Text style={[s.dim, { color: srcLast ? C.accent : C.gold, fontFamily: FONT[700] }]}>
+                    {srcLast
+                      ? `✅ ${isGarmin ? 'Garmin conectado' : 'Tu reloj está conectado'} · último dato ${ago(srcLast)}`
                       : !conn.available
                         ? '⚠️ Falta Health Connect · toca para arreglarlo'
                         : !conn.permission
                           ? '⚠️ Falta dar permiso · toca para arreglarlo'
-                          : '⚠️ Garmin no está mandando datos · toca para conectarlo'}
+                          : `⚠️ ${isGarmin ? 'Garmin' : 'Tu reloj'} no está mandando datos · toca para conectarlo`}
                   </Text>
                 </Pressable>
               ) : null}
