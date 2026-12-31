@@ -173,8 +173,12 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
 
   const start = startOpt === 'this' ? thisMonday : startOpt === 'next' ? nextMonday : pick;
   const useEvent = weeks === 'event';
-  const nWeeks = useEvent ? weeksUntil(start, eventDate) : Number(weeks);
-  const cfg: PlanConfig = { goal, goalText: goal === 'custom' ? goalText : undefined, level, weekdays: [...days].sort(), weeks: nWeeks, start,
+  // Si el evento está a más de 52 semanas, el plan arranca 52 semanas antes (antes de eso: entrena como siempre)
+  const MAX_WEEKS = 52;
+  const farStart = useEvent && weeksUntil(start, eventDate) > MAX_WEEKS ? weekStart(ymd(addDays(parseYmd(eventDate), -(MAX_WEEKS - 1) * 7))) : null;
+  const planStart = farStart ?? start;
+  const nWeeks = useEvent ? weeksUntil(planStart, eventDate) : Number(weeks);
+  const cfg: PlanConfig = { goal, goalText: goal === 'custom' ? goalText : undefined, level, weekdays: [...days].sort(), weeks: nWeeks, start: planStart,
     eventDate: useEvent ? eventDate : null, cardio, baseline };
   const prompt = useMemo(() => buildPrompt(cfg, profile, recent, notes), [goal, goalText, level, days, weeks, eventDate, start, cardio, baseline, recent, notes, profile]);
   const check = () => {
@@ -182,7 +186,6 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
     if (goal === 'custom' && goalText.trim().length < 3) { setError('Escribe qué quieres lograr.'); return false; }
     if (days.length < 2) { setError('Escoge al menos 2 días por semana.'); return false; }
     if (useEvent && eventDate <= ymd(new Date())) { setError('La fecha del evento tiene que ser después de hoy.'); return false; }
-    if (nWeeks > 26) { setError('Máximo 26 semanas: escoge una fecha de inicio más cercana al evento.'); return false; }
     return true;
   };
   const build = () => {
@@ -327,9 +330,10 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
           {useEvent ? (
             <>
               <Text style={[s.dim, { marginBottom: 8 }]}>¿Cuándo es tu competencia?</Text>
-              <DatePicker value={eventDate} onChange={setEventDate} min={ymd(addDays(new Date(), 7))} max={ymd(addDays(new Date(), 26 * 7))} />
+              <DatePicker value={eventDate} onChange={setEventDate} min={ymd(addDays(new Date(), 7))} max={ymd(addDays(new Date(), 730))} />
               <Text style={[s.hint, { marginTop: -4, marginBottom: 14 }]}>
                 {nWeeks} semanas de preparación{nWeeks < 6 ? ' (poco tiempo: el plan será conservador)' : ''}. El plan termina con la prueba ese día.
+                {farStart ? ` Como falta más de un año, las 52 semanas de plan empiezan el ${range(farStart, farStart).split(' – ')[0]} ${parseYmd(farStart).getFullYear()}` : ''}
               </Text>
             </>
           ) : null}
