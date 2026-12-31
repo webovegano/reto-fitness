@@ -7,10 +7,12 @@ import { C, FONT, s, Text } from './ui';
 // [lat, lng, pulso|null, velocidad m/s|null]
 export type RoutePt = [number, number, number | null, number | null];
 
-// Mosaicos oscuros de CARTO (datos de OpenStreetMap): gratis, sin llave
+// Mapa base gris oscuro de Esri (datos de OpenStreetMap y otros): sin llave ni cuenta.
+// Llega hasta el zoom 16; más cerca se amplían esos mismos mosaicos.
 const TILE = (z: number, x: number, y: number) =>
-  `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}@2x.png`;
+  `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x}`;
 const T = 256;
+const TILE_MAX_Z = 16;
 
 // Web Mercator: grados → píxeles del mundo en el zoom z
 const px = (lat: number, lng: number, z: number) => {
@@ -57,11 +59,11 @@ export function RouteMap({ points, width, height = 240, mine }: { points: RouteP
     const [ax, ay] = px(box[1], box[2], z), [bx, by] = px(box[0], box[3], z);
     const ox = (ax + bx) / 2 - width / 2, oy = (ay + by) / 2 - height / 2;
     const xy = points.map((p) => { const [x, y] = px(p[0], p[1], z); return [x - ox, y - oy]; });
-    const tiles: { k: string; uri: string; left: number; top: number }[] = [];
-    const max = 2 ** z;
-    for (let tx = Math.floor(ox / T); tx <= Math.floor((ox + width) / T); tx++)
-      for (let ty = Math.floor(oy / T); ty <= Math.floor((oy + height) / T); ty++)
-        if (ty >= 0 && ty < max) tiles.push({ k: `${z}-${tx}-${ty}`, uri: TILE(z, ((tx % max) + max) % max, ty), left: tx * T - ox, top: ty * T - oy });
+    const tiles: { k: string; uri: string; left: number; top: number; size: number }[] = [];
+    const tz = Math.min(z, TILE_MAX_Z), size = T * 2 ** (z - tz), max = 2 ** tz;
+    for (let tx = Math.floor(ox / size); tx <= Math.floor((ox + width) / size); tx++)
+      for (let ty = Math.floor(oy / size); ty <= Math.floor((oy + height) / size); ty++)
+        if (ty >= 0 && ty < max) tiles.push({ k: `${tz}-${tx}-${ty}`, uri: TILE(tz, ((tx % max) + max) % max, ty), left: tx * size - ox, top: ty * size - oy, size });
     return { xy, tiles };
   }, [points, width, height]);
 
@@ -85,7 +87,7 @@ export function RouteMap({ points, width, height = 240, mine }: { points: RouteP
     <View>
       <View style={{ width, height, borderRadius: 14, overflow: 'hidden', backgroundColor: '#0B0D12' }}>
         {tiles.map((t) => (
-          <Image key={t.k} source={{ uri: t.uri }} style={{ position: 'absolute', left: t.left, top: t.top, width: T, height: T }} />
+          <Image key={t.k} source={{ uri: t.uri }} style={{ position: 'absolute', left: t.left, top: t.top, width: t.size, height: t.size }} />
         ))}
         <Svg width={width} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>
           <Polyline points={xy.map((p) => `${p[0]},${p[1]}`).join(' ')} fill="none" stroke="rgba(0,0,0,0.55)" strokeWidth={7} strokeLinejoin="round" strokeLinecap="round" />
@@ -97,7 +99,7 @@ export function RouteMap({ points, width, height = 240, mine }: { points: RouteP
           <Circle cx={start[0]} cy={start[1]} r={6} fill="#4ADE80" stroke="#0E1116" strokeWidth={2} />
           <Circle cx={end[0]} cy={end[1]} r={6} fill="#F87171" stroke="#0E1116" strokeWidth={2} />
         </Svg>
-        <Text style={{ position: 'absolute', right: 6, bottom: 4, fontSize: 9, color: 'rgba(255,255,255,0.55)' }}>© OpenStreetMap · © CARTO</Text>
+        <Text style={{ position: 'absolute', right: 6, bottom: 4, fontSize: 9, color: 'rgba(255,255,255,0.55)' }}>© Esri · © OpenStreetMap</Text>
       </View>
 
       {hasSp || hasHr ? (
