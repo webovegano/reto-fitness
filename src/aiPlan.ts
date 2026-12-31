@@ -2,7 +2,7 @@
 // o deja copiarlo/pegarlo en su app de IA, y convierte la respuesta en sesiones del plan.
 // La llave se guarda solo en el teléfono (nunca pasa por nuestro servidor).
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Profile, Sport, Activity } from './api';
+import type { Profile, Sport, Activity, Plan, SessionInput } from './api';
 import { addDays, parseYmd, ymd } from './dates';
 import { GOALS, LEVELS, RATE, weekStart, type Kind, type PlanConfig, type Session } from './plan';
 import { SPORTS } from './ui';
@@ -114,7 +114,7 @@ Responde SOLO con un JSON válido (sin texto antes ni después, sin markdown), c
 }
 
 // Saca el JSON de la respuesta de la IA (aunque venga con texto o ```json)
-function extractJson(text: string): unknown {
+export function extractJson(text: string): unknown {
   const t = text.replace(/```(?:json)?/gi, '').trim();
   const a = t.indexOf('{'), b = t.lastIndexOf('}');
   const a2 = t.indexOf('['), b2 = t.lastIndexOf(']');
@@ -339,6 +339,81 @@ export async function generateAiPlan(
   await Promise.all(workers);
   const sessions = results.flat().sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
   return { sessions, model };
+}
+
+// ---- Ajuste de las próximas 2 semanas con IA ----
+export function buildAdjustPrompt(plan: Plan, p: Profile, from: string, to: string, stats: { planned: number; done: number; ratio: number | null; fatigue: string[] }, note: string) {
+  const c = plan.config as unknown as PlanConfig;
+  const goal = GOALS.find((g) => g.value === c.goal);
+  const goalTxt = c.goal === 'custom' ? (c.goalText?.trim() || 'Mejorar condición') : `${goal?.label ?? c.goal}`;
+  const level = LEVELS.find((l) => l.value === c.level);
+  const age = new Date().getFullYear() - p.birth_year;
+  const days = [...(c.weekdays ?? [])].sort().map((d) => DOW_ES[d]).join(', ');
+  const line = (x: { day: string; sport: string; kind: string; title: string; minutes: number }) => `${x.day} · ${x.sport} · ${x.kind} · ${x.title} · ${x.minutes} min`;
+  const base = plan.sessions.filter((x) => x.day >= from && x.day <= to && !x.edited).map(line).join('\n') || '(sin sesiones)';
+  const fixed = plan.sessions.filter((x) => x.day >= from && x.day <= to && x.edited).map(line).join('\n');
+  const since = ymd(addDays(parseYmd(from), -14));
+  const plannedPast = plan.sessions.filter((x) => x.day >= since && x.day < from).map(line).join('\n') || '(nada)';
+  const did = (plan.recent ?? []).filter((a) => a.day >= since && a.day < from)
+    .map((a) => `${a.day} · ${SPORTS[a.sport as Sport]?.label ?? a.sport} · ${a.minutes} min · ${a.trimp} pts${Number(a.km) > 0 ? ` · ${Number(a.km).toFixed(1)} km` : ''}`).join('\n') || '(no registró entrenos)';
+  const w = plan.wellness;
+  const sports = Object.keys(SPORTS).join(', ');
+  return `Eres un entrenador personal certificado. Esta persona ya tiene un plan de entrenamiento; ajusta SOLO las sesiones del ${from} al ${to} según cómo le fue.
+
+DATOS
+- Objetivo: ${goalTxt}${c.eventDate ? ` · Competencia el ${c.eventDate}` : ''}
+- Nivel: ${level?.label ?? c.level} · ${p.sex === 'f' ? 'Mujer' : 'Hombre'}, ${age} años, ${p.weight_kg} kg, FC reposo ${p.resting_hr}, FC máx ${p.max_hr_used}
+- Días disponibles: ${days || 'cualquiera'}${(c as { notes?: string }).notes ? `\n- Notas del plan: ${(c as { notes?: string }).notes}` : ''}
+
+LO PLANEADO EN LAS ÚLTIMAS 2 SEMANAS
+${plannedPast}
+
+LO QUE REALMENTE HIZO (cualquier deporte cuenta)
+${did}
+Cumplimiento: ${stats.ratio == null ? 'sin datos' : `${Math.round(stats.ratio * 100)}% del esfuerzo planeado (${Math.round(stats.done)} de ${Math.round(stats.planned)} pts TRIMP)`}
+
+SEÑALES DE RECUPERACIÓN (Garmin, promedio 7 días vs 30 días)
+- HRV: ${w?.hrv7 ?? '—'} vs ${w?.hrv30 ?? '—'} ms · Pulso reposo: ${w?.rhr7 ?? '—'} vs ${w?.rhr30 ?? '—'} lpm · Body Battery máx: ${w?.bb7 ?? '—'} · Sueño: ${w?.sleep7 ? (w.sleep7 / 60).toFixed(1) + ' h' : '—'}${stats.fatigue.length ? `\n- Alertas: ${stats.fatigue.join('; ')}` : ''}
+
+PLAN BASE PARA ${from} → ${to} (lo que estaba programado; respeta su fase y su intención)
+${base}${fixed ? `\n\nSESIONES QUE LA PERSONA FIJÓ (ya están en su plan, NO las incluyas ni las dupliques, pero tómalas en cuenta para la carga)\n${fixed}` : ''}${note.trim() ? `\n\nNOTA DE LA PERSONA PARA ESTE AJUSTE: ${note.trim()}` : ''}
+
+REGLAS
+- Ajusta la carga según el cumplimiento y las señales: si cumplió poco o está cansado, baja; si va sobrado, sube con moderación (máx ~10%).
+- Mantén la progresión hacia la meta/competencia y la estructura del plan base (tipos de sesión y días), salvo que la nota pida otra cosa.
+- Solo fechas entre ${from} y ${to}. Explica cada sesión de forma concreta (zonas, bloques, series).
+- Respeta lesiones o condiciones mencionadas; ante la duda, sé conservador.
+
+FORMATO DE RESPUESTA
+Responde SOLO con un JSON válido (sin markdown), con esta forma exacta:
+{"summary":"1–2 frases para la persona: qué cambiaste y por qué","sessions":[{"day":"YYYY-MM-DD","sport":"run","kind":"easy","title":"Rodaje suave","minutes":40,"notes":"…"}]}
+- "sport": uno de: ${sports}
+- "kind": uno de: ${KINDS.join(', ')}
+- "title": máximo 40 caracteres. "notes": máximo 220 caracteres.`;
+}
+
+export function parseAdjust(text: string, plan: Plan, from: string, to: string): { sessions: SessionInput[]; summary: string } {
+  const j = extractJson(text) as { summary?: string };
+  const sessions = parseAiPlan(text, plan.config as unknown as PlanConfig, { from, to });
+  const summary = typeof j === 'object' && j && !Array.isArray(j) && typeof j.summary === 'string' ? j.summary.slice(0, 500) : 'Ajustado con IA según tus últimas 2 semanas.';
+  return { sessions, summary };
+}
+
+export async function aiAdjust(s: AiSettings, plan: Plan, p: Profile, from: string, to: string,
+  stats: { planned: number; done: number; ratio: number | null; fatigue: string[] }, note: string, signal?: AbortSignal) {
+  let lastErr: unknown;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await askAi(s, buildAdjustPrompt(plan, p, from, to, stats, note), signal);
+      return { ...parseAdjust(r.text, plan, from, to), model: r.model };
+    } catch (e) {
+      lastErr = e;
+      if (signal?.aborted) throw e;
+      if (e instanceof AiError && e.quota !== 'net' && e.quota !== 'slow' && e.quota !== 'busy') throw e;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  throw lastErr;
 }
 
 // Links para abrir cada app de IA con el mensaje ya escrito (cuando se puede)

@@ -209,11 +209,16 @@ export interface IngestActivity {
 }
 
 export interface PlanSession {
-  id: number; day: string; sport: Sport; kind: string; title: string; minutes: number; target: number; notes: string | null; done?: number;
+  id: number; day: string; sport: Sport; kind: string; title: string; minutes: number; target: number; notes: string | null; done?: number; edited?: boolean;
 }
+export interface PlanAdjustment { at: string; method: string; from: string | null; to: string | null; summary: string | null }
+export interface PlanWellness { hrv7: number | null; hrv30: number | null; rhr7: number | null; rhr30: number | null; bb7: number | null; sleep7: number | null }
 export interface Plan {
   id: number; goal: string; config: Record<string, unknown>; starts_on: string; ends_on: string; remind: boolean; sessions: PlanSession[];
+  next_review?: string | null; last_review?: string | null; adjustments?: PlanAdjustment[]; wellness?: PlanWellness | null;
+  recent?: { day: string; sport: Sport; minutes: number; trimp: number; km: number }[];
 }
+export interface SessionInput { day: string; sport: string; kind: string; title: string; minutes: number; target: number; notes?: string | null }
 export interface CalendarData {
   activities: { id: number; day: string; started_at: string; sport: Sport; minutes: number; trimp: number; km: number }[];
   sessions: PlanSession[];
@@ -314,6 +319,13 @@ export const api = {
   planSave: (token: string, goal: string, config: object, sessions: object[], remind: boolean) =>
     rpc<Plan>('plan_save', { p_token: token, p_goal: goal, p_config: config, p_sessions: sessions, p_remind: remind }),
   planDelete: (token: string) => rpc<boolean>('plan_delete', { p_token: token }),
+  planSessionSave: (token: string, id: number | null, x: SessionInput) =>
+    rpc<Plan>('plan_session_save', { p_token: token, p_id: id, p_day: x.day, p_sport: x.sport, p_kind: x.kind, p_title: x.title,
+      p_minutes: x.minutes, p_target: x.target, p_notes: x.notes ?? null }),
+  planSessionDelete: (token: string, id: number) => rpc<Plan>('plan_session_delete', { p_token: token, p_id: id }),
+  planAdjust: (token: string, from: string, to: string, sessions: SessionInput[], method: string, summary: string, nextReview: string | null) =>
+    rpc<Plan>('plan_adjust', { p_token: token, p_from: from, p_to: to, p_sessions: sessions, p_method: method, p_summary: summary, p_next_review: nextReview }),
+  planSnoozeReview: (token: string, days = 2) => rpc<Plan>('plan_snooze_review', { p_token: token, p_days: days }),
   planSetRemind: (token: string, on: boolean) => rpc<Plan>('plan_set_remind', { p_token: token, p_on: on }),
   calendarRange: (token: string, from: string, to: string) => rpc<CalendarData>('calendar_range', { p_token: token, p_from: from, p_to: to }),
   myCalendarToken: (token: string, reset = false) => rpc<string>('my_calendar_token', { p_token: token, p_reset: reset }),
