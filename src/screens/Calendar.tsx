@@ -81,8 +81,9 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
   const acts = data?.activities ?? [];
   const totals = { n: acts.length, min: acts.reduce((a, b) => a + (Number(b.minutes) || 0), 0), trimp: acts.reduce((a, b) => a + (Number(b.trimp) || 0), 0) };
   const planIn = data?.sessions ?? [];
-  const planDone = planIn.filter((p) => p.day <= today && sessionStatus(p.target, byDay[p.day]?.trimp ?? 0, p.day, today) === 'done').length;
-  const planDue = planIn.filter((p) => p.day <= today).length;
+  const pDone = (p: PlanSession) => sessionStatus(p.target, byDay[p.day]?.trimp ?? 0, p.day, today) === 'done';
+  const planDue = planIn.filter((p) => p.day < today || (p.day === today && pDone(p))).length;
+  const planDone = planIn.filter((p) => (p.day < today || p.day === today) && pDone(p)).length;
   const day = byDay[sel];
   const selDate = parseYmd(sel);
 
@@ -155,6 +156,13 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
               <View style={{ width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.dim }} /><Text style={s.hint}>planeado</Text>
             </View>
           </View>
+          {/* Resumen del mes */}
+          <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line }}>
+            <Text style={[s.body, { fontFamily: FONT[800] }]}>Resumen de {MONTHS[month.getMonth()].toLowerCase()}</Text>
+            <Text style={s.body}>{totals.n} entrenos · {fmtNum(totals.min)} min · {fmtNum(totals.trimp)} pts de esfuerzo</Text>
+            {planDue ? <Text style={[s.dim, { marginTop: 4 }]}>Plan: {planDone} de {planDue} sesiones cumplidas ({Math.round((planDone / planDue) * 100)}%)</Text> : null}
+            <Button title="📆 Pasarlo al calendario de mi cel" kind="ghost" onPress={() => nav.push({ name: 'calendarLink' })} style={{ marginTop: 12 }} />
+          </View>
         </Card>
 
         <ErrorText>{error}</ErrorText>
@@ -197,12 +205,6 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
           ) : null}
         </Card>
 
-        <Card>
-          <Text style={s.h2}>{MONTHS[month.getMonth()]}</Text>
-          <Text style={s.body}>{totals.n} entrenos · {fmtNum(totals.min)} min · {fmtNum(totals.trimp)} pts de esfuerzo</Text>
-          {planDue ? <Text style={[s.dim, { marginTop: 4 }]}>Plan: {planDone} de {planDue} sesiones cumplidas ({Math.round((planDone / planDue) * 100)}%)</Text> : null}
-          <Button title="📆 Pasarlo al calendario de mi cel" kind="ghost" onPress={() => nav.push({ name: 'calendarLink' })} style={{ marginTop: 12 }} />
-        </Card>
 
         {plan ? (
           <>
