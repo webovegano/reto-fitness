@@ -212,27 +212,32 @@ async function probe(d: Due) {
 // Diagnóstico de rutas GPS
 async function probeRoute(d: Due) {
   const b = await bearerFor(d);
-  const get = async (path: string) => {
-    const r = await fetch(GARMIN + path, { headers: { Accept: 'application/json', Authorization: `Bearer ${b.token}` } });
-    const t = await r.text();
-    let j = null; try { j = JSON.parse(t); } catch { /* */ }
-    return { status: r.status, j, t: t.slice(0, 300) };
-  };
   const from = ymd(new Date(Date.now() - 30 * 86400000)), to = ymd(new Date(Date.now() + 86400000));
-  const list = await get(`/activitylist-service/activities/search/activities?start=0&limit=5&startDate=${from}&endDate=${to}`);
+  const lr = await fetch(GARMIN + `/activitylist-service/activities/search/activities?start=0&limit=3&startDate=${from}&endDate=${to}`, { headers: { Accept: 'application/json', Authorization: `Bearer ${b.token}` } });
+  const list = await lr.json();
+  const a = (Array.isArray(list) ? list : []).find((x: { startLatitude?: number }) => x.startLatitude != null);
+  if (!a) return [{ path: 'none', status: 0, ct: '', len: 0, head: '' }];
+  const id = a.activityId;
   const out = [];
-  for (const a of Array.isArray(list.j) ? list.j : []) {
-    const det = await get(`/activity-service/activity/${a.activityId}/details?maxChartSize=200&maxPolylineSize=200`);
-    const poly = det.j?.geoPolylineDTO?.polyline ?? [];
-    const full = await get(`/activity-service/activity/${a.activityId}/polyline/full-resolution/`);
-    out.push({
-      type: a.activityType?.typeKey, hasLatLng: a.startLatitude != null, listKeys: Object.keys(a).filter((k) => /lat|lon|poly|gps/i.test(k)),
-      details: det.status, detKeys: det.j ? Object.keys(det.j) : det.t, polyN: poly.length, p0: poly[0] ? Object.keys(poly[0]) : null,
-      descriptors: (det.j?.metricDescriptors ?? []).map((m: { key: string; metricsIndex: number }) => `${m.metricsIndex}:${m.key}`).join(','),
-      metricsN: (det.j?.activityDetailMetrics ?? []).length,
-      full: full.status, fullKeys: full.j ? Object.keys(full.j) : full.t.slice(0, 120),
-    });
-    await sleep(300);
+  for (const path of [
+    `/activity-service/activity/${id}`,
+    `/activity-service/activity/${id}/details`,
+    `/activity-service/activity/${id}/splits`,
+    `/activity-service/activity/${id}/polyline`,
+    `/activity-service/activity/${id}/polyline/full-resolution`,
+    `/activity-service/activity/${id}/geo`,
+    `/download-service/export/gpx/activity/${id}`,
+    `/download-service/export/tcx/activity/${id}`,
+    `/download-service/files/activity/${id}`,
+    `/activity-service/activity/${id}/hrTimeInZones`,
+  ]) {
+    try {
+      const r = await fetch(GARMIN + path, { headers: { Accept: '*/*', Authorization: `Bearer ${b.token}` } });
+      const buf = new Uint8Array(await r.arrayBuffer());
+      const head = new TextDecoder().decode(buf.slice(0, 160)).replace(/[^\x20-\x7e]/g, '.');
+      out.push({ path: path.replace(String(id), 'ID'), status: r.status, ct: r.headers.get('content-type') ?? '', len: buf.length, head });
+    } catch (e) { out.push({ path, status: -1, ct: '', len: 0, head: String(e).slice(0, 100) }); }
+    await sleep(250);
   }
   return out;
 }
