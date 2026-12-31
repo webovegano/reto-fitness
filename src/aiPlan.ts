@@ -177,7 +177,7 @@ async function geminiCandidates(key: string, skip: string): Promise<string[]> {
   return list.filter((m) => m !== skip).slice(0, 4);
 }
 
-type Quota = 'zero' | 'busy' | 'slow' | 'missing' | null;
+type Quota = 'zero' | 'busy' | 'slow' | 'missing' | 'net' | null;
 class AiError extends Error {
   quota: Quota;
   constructor(msg: string, quota: Quota = null) { super(msg); this.quota = quota; }
@@ -223,13 +223,13 @@ async function callOnce(s: AiSettings, prompt: string, signal?: AbortSignal): Pr
     clearTimeout(timer); signal?.removeEventListener('abort', onAbort);
     if (signal?.aborted) throw new AiError('Cancelado.');
     if (timedOut) throw new AiError(`«${s.model}» tardó demasiado en contestar.`, 'slow');
-    throw new AiError('No se pudo conectar con la IA. Revisa tu internet.');
+    throw new AiError('No se pudo conectar con la IA. Revisa tu internet.', 'net');
   }
   let body: string;
   try { body = await res.text(); }
   catch {
     if (signal?.aborted) throw new AiError('Cancelado.');
-    throw new AiError(timedOut ? `«${s.model}» tardó demasiado en contestar.` : 'Se cortó la conexión con la IA.', timedOut ? 'slow' : null);
+    throw new AiError(timedOut ? `«${s.model}» tardó demasiado en contestar.` : 'Se cortó la conexión con la IA.', timedOut ? 'slow' : 'net');
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) throw new AiError('La IA rechazó tu llave. Revisa que esté bien copiada y activa.');
@@ -263,10 +263,10 @@ export async function askAi(s: AiSettings, prompt: string, signal?: AbortSignal)
   try {
     return { text: await callOnce(s, prompt, signal), model: s.model };
   } catch (e) {
-    if (!(e instanceof AiError) || !e.quota || s.provider !== 'gemini') throw e;
+    if (!(e instanceof AiError) || !e.quota || e.quota === 'net' || s.provider !== 'gemini') throw e;
     for (const m of await geminiCandidates(s.key, s.model)) {
       try { return { text: await callOnce({ ...s, model: m }, prompt, signal), model: m }; }
-      catch (e2) { if (!(e2 instanceof AiError) || !e2.quota) throw e2; }
+      catch (e2) { if (!(e2 instanceof AiError) || !e2.quota || e2.quota === 'net') throw e2; }
     }
     throw e;
   }
@@ -292,18 +292,23 @@ export function planBlocks(c: PlanConfig): Block[] {
   return out.map((x, i) => ({ ...x, i: i + 1, n: out.length }));
 }
 
+// waitActive: espera a que la app vuelva a estar en pantalla (si bloqueaste el cel o te cambiaste de app,
+// el sistema corta la conexión; el bloque se vuelve a pedir solo al regresar y los ya hechos se conservan).
 export async function generateAiPlan(
   s: AiSettings, c: PlanConfig, p: Profile, recent: string, notes: string,
   onProgress: (done: number, total: number) => void, signal?: AbortSignal,
+  waitActive?: () => Promise<void>,
 ): Promise<{ sessions: Session[]; model: string }> {
   const blocks = planBlocks(c);
   let model = s.model;
   let done = 0;
   onProgress(0, blocks.length);
   const results: Session[][] = new Array(blocks.length);
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const runOne = async (b: Block) => {
     let lastErr: unknown;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let tries = 0, netTries = 0;
+    while (tries < 2 && netTries < 8) {
       if (signal?.aborted) throw new AiError('Cancelado.');
       try {
         const r = await askAi({ ...s, model }, buildPrompt(c, p, recent, notes, b), signal);
@@ -313,8 +318,15 @@ export async function generateAiPlan(
         return;
       } catch (e) {
         lastErr = e;
-        if (e instanceof AiError && (e.quota === null || e.quota === 'zero') && !/incompleta|sesiones válidas/.test(e.message)) throw e;
         if (signal?.aborted) throw e;
+        if (e instanceof AiError && e.quota === 'net') {
+          netTries++;
+          if (waitActive) await waitActive();
+          await sleep(1500);
+          continue;
+        }
+        tries++;
+        if (e instanceof AiError && (e.quota === null || e.quota === 'zero' || e.quota === 'missing')) throw e;
       }
     }
     throw lastErr;
