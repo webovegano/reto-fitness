@@ -2,7 +2,7 @@ export type Route =
   | { name: 'home' }
   | { name: 'challenge'; code: string }
   | { name: 'create' }
-  | { name: 'join' }
+  | { name: 'join'; code?: string }
   | { name: 'profile' }
   | { name: 'activities' }
   | { name: 'shortcut' }

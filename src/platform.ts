@@ -23,6 +23,14 @@ export async function copy(text: string, what = 'Copiado') {
   if (!isWeb) Alert.alert(what, 'Ya está en tu portapapeles.');
 }
 
+export async function copyText(text: string) {
+  await Clipboard.setStringAsync(text);
+}
+
+export async function pasteText(): Promise<string> {
+  try { return await Clipboard.getStringAsync(); } catch { return ''; }
+}
+
 export async function shareText(text: string) {
   try {
     if (isWeb) {
