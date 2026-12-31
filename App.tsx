@@ -24,15 +24,19 @@ import { ShortcutScreen } from './src/screens/Shortcut';
 import { ConnectionScreen } from './src/screens/Connection';
 import { GarminScreen } from './src/screens/Garmin';
 import { GuideScreen } from './src/screens/Guide';
+import { CalendarScreen } from './src/screens/Calendar';
+import { PlanScreen } from './src/screens/Plan';
+import { CalendarLinkScreen } from './src/screens/CalendarLink';
 import { InviteLanding } from './src/screens/InviteLanding';
 import { nativeInitialInvite, onInviteLink, webInviteCode } from './src/invite';
 import { isStandaloneWeb } from './src/platform';
 import { DashboardScreen } from './src/screens/Dashboard';
 import { ActivityDetailScreen } from './src/screens/ActivityDetail';
 
-type TabName = 'home' | 'me' | 'profile';
+type TabName = 'home' | 'calendar' | 'me' | 'profile';
 const TABS: { name: TabName; label: string; icon: React.ComponentProps<typeof Icon>['name']; iconOn: React.ComponentProps<typeof Icon>['name'] }[] = [
   { name: 'home', label: 'Retos', icon: 'trophy-outline', iconOn: 'trophy' },
+  { name: 'calendar', label: 'Calendario', icon: 'calendar-outline', iconOn: 'calendar' },
   { name: 'me', label: 'Mi avance', icon: 'stats-chart-outline', iconOn: 'stats-chart' },
   { name: 'profile', label: 'Perfil', icon: 'person-circle-outline', iconOn: 'person-circle' },
 ];
@@ -156,7 +160,7 @@ function Main() {
   }, [stack.length, nav]);
 
   const route = stack[stack.length - 1];
-  const isTab = !(landing && invite) && stack.length === 1 && (route.name === 'home' || route.name === 'me' || route.name === 'profile');
+  const isTab = !(landing && invite) && stack.length === 1 && (route.name === 'home' || route.name === 'calendar' || route.name === 'me' || route.name === 'profile');
 
   let screen: React.ReactNode;
   if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
@@ -215,6 +219,15 @@ function Main() {
         break;
       case 'garmin':
         screen = <GarminScreen profile={profile} nav={navHere} />;
+        break;
+      case 'calendar':
+        screen = <CalendarScreen profile={profile} nav={navHere} />;
+        break;
+      case 'plan':
+        screen = <PlanScreen profile={profile} nav={navHere} />;
+        break;
+      case 'calendarLink':
+        screen = <CalendarLinkScreen profile={profile} nav={navHere} />;
         break;
       case 'guide':
         screen = <GuideScreen profile={profile} nav={navHere} />;
