@@ -35,6 +35,12 @@ export function ProfileScreen({
 
         <AlertsCard token={profile.token} showWhenOn />
         <HealthExtrasCard />
+        <Pressable onPress={() => nav.push({ name: 'guide' })}>
+          <Card>
+            <Text style={[s.body, { fontFamily: FONT[700] }]}>⌚ Configurar mi cel y mi reloj</Text>
+            <Text style={s.dim}>Cambia qué cel o reloj usas y sigue los pasos para que tus entrenos lleguen solos.</Text>
+          </Card>
+        </Pressable>
         <GarminCard profile={profile} nav={nav} />
 
         <Card>
