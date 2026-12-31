@@ -296,6 +296,9 @@ export const api = {
     rpc<PublicConfig>('set_shortcut_url', { p_token: token, p_url: url }),
   savePush: (token: string, endpoint: string, p256dh: string, auth: string) =>
     rpc<boolean>('save_push_subscription', { p_token: token, p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth }),
+  challengeIsOwner: (token: string, code: string) => rpc<boolean>('challenge_is_owner', { p_token: token, p_code: code }),
+  updateChallengeDates: (token: string, code: string, from: string, to: string) =>
+    rpc<Challenge>('update_challenge_dates', { p_token: token, p_code: code, p_starts_on: from, p_ends_on: to }),
   leaveChallenge: (token: string, code: string) =>
     rpc<boolean>('leave_challenge', { p_token: token, p_code: code }),
   board: (token: string, code: string) =>
