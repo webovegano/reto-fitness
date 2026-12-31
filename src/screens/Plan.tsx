@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Pressable, Switch, View } from 'react-native';
+import { AppState, Linking, Pressable, Switch, View } from 'react-native';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { api, type Plan, type Profile, type Sport } from '../api';
 import { DatePicker } from '../DatePicker';
@@ -154,6 +155,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
   const [info, setInfo] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [paused, setPaused] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const [notes, setNotes] = useState((prev as { notes?: string } | undefined)?.notes ?? '');
   const [method, setMethod] = useState<'rules' | 'key' | 'paste'>('rules');
@@ -209,8 +211,20 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
     abortRef.current = ctl;
     const t0 = Date.now();
     const tick = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
+    // Que no se apague la pantalla mientras la IA trabaja
+    activateKeepAwakeAsync('ai-plan').catch(() => {});
+    // Si te sales de la app, al regresar se retoma donde iba
+    const waitActive = () =>
+      AppState.currentState === 'active'
+        ? Promise.resolve()
+        : new Promise<void>((res) => {
+            setPaused(true);
+            const sub = AppState.addEventListener('change', (st) => {
+              if (st === 'active' || ctl.signal.aborted) { sub.remove(); setPaused(false); res(); }
+            });
+          });
     try {
-      const { sessions, model } = await generateAiPlan(ai, cfg, profile, recent, notes, (done, total) => setProgress({ done, total }), ctl.signal);
+      const { sessions, model } = await generateAiPlan(ai, cfg, profile, recent, notes, (done, total) => setProgress({ done, total }), ctl.signal, waitActive);
       if (model !== ai.model) {
         const next = { ...ai, model };
         setAi(next); saveAi(next);
@@ -222,6 +236,8 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
       if (!ctl.signal.aborted) setError((e as Error).message + ' Prueba con un modelo «Flash» o con «IA copiar y pegar».');
     } finally {
       clearInterval(tick);
+      try { deactivateKeepAwake('ai-plan'); } catch {}
+      setPaused(false);
       abortRef.current = null;
       setBusy(false); setProgress(null);
     }
@@ -470,6 +486,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
               <Text style={[s.hint, { textAlign: 'center' }]}>
                 {progress && progress.total > 1 ? `La IA va en el bloque ${Math.min(progress.done + 1, progress.total)} de ${progress.total} (8 semanas cada uno)` : 'La IA está armando tu plan…'} · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
               </Text>
+              <Text style={[s.hint, { textAlign: 'center', marginTop: 4 }]}>{paused ? '⏸️ En pausa: sigue en cuanto regreses a la app.' : 'Mantén la app abierta; la pantalla no se apagará. Si sales, se retoma al volver.'}</Text>
               {progress && progress.total > 1 ? (
                 <View style={{ height: 6, alignSelf: 'stretch', backgroundColor: C.line, borderRadius: 3, marginTop: 8, overflow: 'hidden' }}>
                   <View style={{ height: 6, width: `${Math.round((progress.done / progress.total) * 100)}%`, backgroundColor: C.accent }} />
