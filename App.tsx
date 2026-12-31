@@ -24,6 +24,9 @@ import { ShortcutScreen } from './src/screens/Shortcut';
 import { ConnectionScreen } from './src/screens/Connection';
 import { GarminScreen } from './src/screens/Garmin';
 import { GuideScreen } from './src/screens/Guide';
+import { InviteLanding } from './src/screens/InviteLanding';
+import { nativeInitialInvite, onInviteLink, webInviteCode } from './src/invite';
+import { isStandaloneWeb } from './src/platform';
 import { DashboardScreen } from './src/screens/Dashboard';
 import { ActivityDetailScreen } from './src/screens/ActivityDetail';
 
@@ -75,6 +78,13 @@ function Main() {
     if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
   }, [fontsLoaded]);
   const [booting, setBooting] = useState(true);
+  // Invitación a un reto (link ?unirse=CODIGO o retofitness://unirse/CODIGO)
+  const [invite, setInvite] = useState<string | null>(() => webInviteCode());
+  const [landing, setLanding] = useState(() => !!invite && Platform.OS === 'web' && !isStandaloneWeb());
+  useEffect(() => {
+    nativeInitialInvite().then((c) => c && setInvite(c));
+    return onInviteLink((c) => setInvite(c));
+  }, []);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [stack, setStack] = useState<Route[]>(() => {
     const code = initialChallengeCode(); // web: se abrió desde un aviso push
@@ -104,6 +114,12 @@ function Main() {
       setBooting(false);
     })();
   }, []);
+
+  useEffect(() => {
+    if (booting || landing || !invite || !profile?.name) return;
+    setStack([{ name: 'home' }, { name: 'join', code: invite }]);
+    setInvite(null);
+  }, [booting, landing, invite, profile?.name]);
 
   const reloadProfile = useCallback(async () => {
     if (!profile?.token) return;
@@ -140,19 +156,23 @@ function Main() {
   }, [stack.length, nav]);
 
   const route = stack[stack.length - 1];
-  const isTab = stack.length === 1 && (route.name === 'home' || route.name === 'me' || route.name === 'profile');
+  const isTab = !(landing && invite) && stack.length === 1 && (route.name === 'home' || route.name === 'me' || route.name === 'profile');
 
   let screen: React.ReactNode;
   if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   const intro = showIntro ? <Intro ready={!booting} onDone={() => setShowIntro(false)} /> : null;
-  if (booting || (profile && !profile.name)) screen = <Loading />;
+  if (landing && invite) screen = <InviteLanding code={invite} onContinue={() => setLanding(false)} />;
+  else if (booting || (profile && !profile.name)) screen = <Loading />;
   else if (!profile) {
     screen = (
       <Onboarding
         onDone={async (p) => {
           await storage.setToken(p.token);
           setProfile(p);
-          setStack([{ name: 'home' }, { name: 'guide' }]);
+          if (invite) {
+            setStack([{ name: 'home' }, { name: 'join', code: invite }]);
+            setInvite(null);
+          } else setStack([{ name: 'home' }, { name: 'guide' }]);
         }}
       />
     );
@@ -168,7 +188,7 @@ function Main() {
         screen = <CreateChallenge profile={profile} nav={navHere} />;
         break;
       case 'join':
-        screen = <JoinChallenge profile={profile} nav={navHere} />;
+        screen = <JoinChallenge key={route.code ?? 'join'} profile={profile} nav={navHere} initialCode={route.code} />;
         break;
       case 'profile':
         screen = (
