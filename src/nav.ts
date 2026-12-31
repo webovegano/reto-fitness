@@ -9,6 +9,9 @@ export type Route =
   | { name: 'connection' }
   | { name: 'garmin' }
   | { name: 'guide' }
+  | { name: 'calendar' }
+  | { name: 'plan' }
+  | { name: 'calendarLink' }
   | { name: 'me' }
   | { name: 'activity'; id: number };
 

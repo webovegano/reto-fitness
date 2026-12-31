@@ -208,6 +208,17 @@ export interface IngestActivity {
   source: string;
 }
 
+export interface PlanSession {
+  id: number; day: string; sport: Sport; kind: string; title: string; minutes: number; target: number; notes: string | null; done?: number;
+}
+export interface Plan {
+  id: number; goal: string; config: Record<string, unknown>; starts_on: string; ends_on: string; remind: boolean; sessions: PlanSession[];
+}
+export interface CalendarData {
+  activities: { id: number; day: string; started_at: string; sport: Sport; minutes: number; trimp: number; km: number }[];
+  sessions: PlanSession[];
+}
+
 export class ApiError extends Error {}
 
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -299,6 +310,13 @@ export const api = {
   challengeIsOwner: (token: string, code: string) => rpc<boolean>('challenge_is_owner', { p_token: token, p_code: code }),
   updateChallengeDates: (token: string, code: string, from: string, to: string) =>
     rpc<Challenge>('update_challenge_dates', { p_token: token, p_code: code, p_starts_on: from, p_ends_on: to }),
+  planGet: (token: string) => rpc<Plan | null>('plan_get', { p_token: token }),
+  planSave: (token: string, goal: string, config: object, sessions: object[], remind: boolean) =>
+    rpc<Plan>('plan_save', { p_token: token, p_goal: goal, p_config: config, p_sessions: sessions, p_remind: remind }),
+  planDelete: (token: string) => rpc<boolean>('plan_delete', { p_token: token }),
+  planSetRemind: (token: string, on: boolean) => rpc<Plan>('plan_set_remind', { p_token: token, p_on: on }),
+  calendarRange: (token: string, from: string, to: string) => rpc<CalendarData>('calendar_range', { p_token: token, p_from: from, p_to: to }),
+  myCalendarToken: (token: string, reset = false) => rpc<string>('my_calendar_token', { p_token: token, p_reset: reset }),
   leaveChallenge: (token: string, code: string) =>
     rpc<boolean>('leave_challenge', { p_token: token, p_code: code }),
   board: (token: string, code: string) =>
