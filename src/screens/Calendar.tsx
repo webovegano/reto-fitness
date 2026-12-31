@@ -167,9 +167,13 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
 
         <ErrorText>{error}</ErrorText>
 
-        {/* Día elegido */}
+        {/* Día elegido (hoy ya está en «Esta semana», así que solo sale al tocar otro día) */}
+        {sel !== today ? (
         <Card>
-          <Text style={s.h2}>{sel === today ? 'Hoy' : `${DAYNAME[selDate.getDay()]} ${selDate.getDate()}`}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={[s.h2, { flex: 1 }]}>{`${DAYNAME[selDate.getDay()]} ${selDate.getDate()}`}</Text>
+            <Pressable onPress={() => { tap(); setSel(today); }} hitSlop={12}><Text style={{ color: C.dim, fontSize: 18 }}>✕</Text></Pressable>
+          </View>
           {day?.plan.map((p) => {
             const st = sessionStatus(p.target, day.trimp, p.day, today);
             return (
@@ -204,6 +208,7 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
             </Pressable>
           ) : null}
         </Card>
+        ) : null}
 
 
         {plan ? (

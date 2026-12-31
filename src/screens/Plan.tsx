@@ -90,6 +90,8 @@ export function PlanBody({ profile, nav, plan, setPlan, onRedo, error, compact }
 
   const curIdx = Math.max(0, weeks.findIndex(([w]) => w >= curWeek));
   const shown = compact && !showAll ? weeks.slice(curIdx, curIdx + 3) : weeks;
+  // En Home: el ajuste de 2 semanas y Rehacer/Borrar solo aparecen al abrir el plan completo
+  const full = !compact || showAll;
   return (
     <>
         <Card style={{ borderColor: C.accent }}>
@@ -108,7 +110,7 @@ export function PlanBody({ profile, nav, plan, setPlan, onRedo, error, compact }
           <ErrorText>{err}</ErrorText>
         </Card>
 
-        <PlanReviewCard profile={profile} plan={plan} setPlan={setPlan} />
+        {full ? <PlanReviewCard profile={profile} plan={plan} setPlan={setPlan} /> : null}
 
         {shown.map(([w, list]) => {
           const i = weeks.findIndex(([x]) => x === w);
@@ -146,8 +148,9 @@ export function PlanBody({ profile, nav, plan, setPlan, onRedo, error, compact }
         })}
 
         {compact && weeks.length > shown.length ? (
-          <Button title={`Ver las ${weeks.length} semanas`} kind="ghost" onPress={() => { tap(); setShowAll(true); }} style={{ marginBottom: 14 }} />
+          <Button title={`Ver plan completo (${weeks.length} semanas)`} kind="ghost" onPress={() => { tap(); setShowAll(true); }} style={{ marginBottom: 14 }} />
         ) : null}
+        {full ? (
         <Card>
           <Text style={s.hint}>✓ = ese día hiciste al menos 60% del esfuerzo planeado (cualquier deporte cuenta). Toca una sesión para cambiarla, moverla o borrarla; 📌 = la editaste tú y el ajuste automático la respeta.</Text>
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
@@ -158,6 +161,8 @@ export function PlanBody({ profile, nav, plan, setPlan, onRedo, error, compact }
             }} style={{ flex: 1 }} />
           </View>
         </Card>
+        ) : null}
+        {compact && showAll ? <Button title="Ver menos" kind="ghost" onPress={() => { tap(); setShowAll(false); }} style={{ marginBottom: 14 }} /> : null}
       <SessionEditor profile={profile} target={edit} onClose={() => setEdit(null)} onSaved={setPlan} />
     </>
   );
