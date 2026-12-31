@@ -11,7 +11,7 @@ export type Provider = 'claude' | 'openai' | 'gemini';
 export interface AiSettings { provider: Provider; key: string; model: string }
 
 export const PROVIDERS: Record<Provider, { label: string; icon: string; model: string; keyUrl: string; keyHelp: string; free: boolean }> = {
-  gemini: { label: 'Gemini', icon: '✨', model: 'gemini-2.5-flash', keyUrl: 'https://aistudio.google.com/app/apikey', free: true,
+  gemini: { label: 'Gemini', icon: '✨', model: 'gemini-flash-latest', keyUrl: 'https://aistudio.google.com/app/apikey', free: true,
     keyHelp: 'Entra con tu cuenta de Google → «Create API key». Tiene uso gratis.' },
   claude: { label: 'Claude', icon: '🟠', model: 'claude-sonnet-5-5', keyUrl: 'https://console.anthropic.com/settings/keys', free: false,
     keyHelp: 'En la consola de Anthropic → «Create Key». Se cobra por uso (un plan cuesta centavos).' },
@@ -156,9 +156,28 @@ export function parseAiPlan(text: string, c: PlanConfig, range?: { from: string;
 }
 
 // Modelos de Gemini con uso gratis, para probar si el escogido no tiene cupo
-export const GEMINI_FREE = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+// Los modelos «Flash» de Gemini son los rápidos y con uso gratis. No se fijan nombres
+// (Google los retira seguido): se sacan de la lista de modelos de la llave de cada quien.
+export const geminiFree = (id: string) => /flash/i.test(id) && !/(image|tts|live|audio)/i.test(id);
+const ver = (id: string) => Number(id.match(/gemini-(\d+(?:\.\d+)?)/i)?.[1] ?? 0);
+export function rankGemini(ids: string[]) {
+  const score = (id: string) =>
+    (geminiFree(id) ? 0 : 1000) + (/latest/i.test(id) ? 0 : 100) + (/(preview|exp)/i.test(id) ? 50 : 0) + (/lite/i.test(id) ? 10 : 0) - ver(id);
+  return [...ids].sort((a, b) => score(a) - score(b));
+}
+const flashCache = new Map<string, string[]>();
+async function geminiCandidates(key: string, skip: string): Promise<string[]> {
+  let list = flashCache.get(key);
+  if (!list) {
+    try { list = rankGemini((await listModels('gemini', key)).map((m) => m.id)).filter(geminiFree); }
+    catch { list = []; }
+    if (!list.includes('gemini-flash-latest')) list.unshift('gemini-flash-latest');
+    flashCache.set(key, list);
+  }
+  return list.filter((m) => m !== skip).slice(0, 4);
+}
 
-type Quota = 'zero' | 'busy' | 'slow' | null;
+type Quota = 'zero' | 'busy' | 'slow' | 'missing' | null;
 class AiError extends Error {
   quota: Quota;
   constructor(msg: string, quota: Quota = null) { super(msg); this.quota = quota; }
@@ -214,7 +233,7 @@ async function callOnce(s: AiSettings, prompt: string, signal?: AbortSignal): Pr
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) throw new AiError('La IA rechazó tu llave. Revisa que esté bien copiada y activa.');
-    if (res.status === 404) throw new AiError(`No existe el modelo «${s.model}». Cámbialo en «Mi IA».`);
+    if (res.status === 404) throw new AiError(`El modelo «${s.model}» ya no existe (lo retiraron). Escoge otro en «Cambiar».`, 'missing');
     if (res.status === 429) {
       const zero = /limit:\s*0\b/i.test(body) || /free_tier/i.test(body) && /limit:\s*0/i.test(body);
       const secs = retrySecs(body);
@@ -225,7 +244,7 @@ async function callOnce(s: AiSettings, prompt: string, signal?: AbortSignal): Pr
       throw new AiError(`Se alcanzó el límite por minuto de «${s.model}».${secs ? ` Intenta en ${secs} s.` : ' Espera un minuto e intenta otra vez.'}`, 'busy');
     }
     if (res.status === 503 || res.status === 529) throw new AiError(`«${s.model}» está saturado ahorita. Intenta en un momento.`, 'busy');
-    if (res.status === 400 && /model/i.test(body)) throw new AiError(`Modelo no válido: «${s.model}». Cámbialo en «Mi IA».`);
+    if (res.status === 400 && /model/i.test(body) && !/api key/i.test(body)) throw new AiError(`Modelo no válido: «${s.model}». Escoge otro en «Cambiar».`, 'missing');
     throw new AiError(`La IA respondió con un error (${res.status}).`);
   }
   try {
@@ -239,13 +258,13 @@ async function callOnce(s: AiSettings, prompt: string, signal?: AbortSignal): Pr
 }
 
 // Llama a la IA con la llave de la persona (directo desde el teléfono).
-// Con Gemini, si el modelo escogido no tiene cupo, prueba solo con los modelos gratis.
+// Con Gemini, si el modelo escogido no existe, no tiene cupo o se traba, prueba con los Flash de tu cuenta.
 export async function askAi(s: AiSettings, prompt: string, signal?: AbortSignal): Promise<{ text: string; model: string }> {
   try {
     return { text: await callOnce(s, prompt, signal), model: s.model };
   } catch (e) {
     if (!(e instanceof AiError) || !e.quota || s.provider !== 'gemini') throw e;
-    for (const m of GEMINI_FREE.filter((x) => x !== s.model)) {
+    for (const m of await geminiCandidates(s.key, s.model)) {
       try { return { text: await callOnce({ ...s, model: m }, prompt, signal), model: m }; }
       catch (e2) { if (!(e2 instanceof AiError) || !e2.quota) throw e2; }
     }
