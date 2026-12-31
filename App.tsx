@@ -24,7 +24,7 @@ import { ShortcutScreen } from './src/screens/Shortcut';
 import { ConnectionScreen } from './src/screens/Connection';
 import { GarminScreen } from './src/screens/Garmin';
 import { GuideScreen } from './src/screens/Guide';
-import { CalendarScreen } from './src/screens/Calendar';
+import { HomeScreen } from './src/screens/HomeTab';
 import { PlanScreen } from './src/screens/Plan';
 import { CalendarLinkScreen } from './src/screens/CalendarLink';
 import { InviteLanding } from './src/screens/InviteLanding';
@@ -33,9 +33,10 @@ import { isStandaloneWeb } from './src/platform';
 import { DashboardScreen } from './src/screens/Dashboard';
 import { ActivityDetailScreen } from './src/screens/ActivityDetail';
 
-type TabName = 'home' | 'calendar' | 'me' | 'profile';
+type TabName = 'home' | 'calendar' | 'plan' | 'me' | 'profile';
 const TABS: { name: TabName; label: string; icon: React.ComponentProps<typeof Icon>['name']; iconOn: React.ComponentProps<typeof Icon>['name'] }[] = [
   { name: 'calendar', label: 'Home', icon: 'home-outline', iconOn: 'home' },
+  { name: 'plan', label: 'Mi plan', icon: 'calendar-outline', iconOn: 'calendar' },
   { name: 'home', label: 'Retos', icon: 'trophy-outline', iconOn: 'trophy' },
   { name: 'me', label: 'Mi avance', icon: 'stats-chart-outline', iconOn: 'stats-chart' },
   { name: 'profile', label: 'Perfil', icon: 'person-circle-outline', iconOn: 'person-circle' },
@@ -160,7 +161,7 @@ function Main() {
   }, [stack.length, nav]);
 
   const route = stack[stack.length - 1];
-  const isTab = !(landing && invite) && stack.length === 1 && (route.name === 'home' || route.name === 'calendar' || route.name === 'me' || route.name === 'profile');
+  const isTab = !(landing && invite) && stack.length === 1 && (route.name === 'home' || route.name === 'calendar' || route.name === 'plan' || route.name === 'me' || route.name === 'profile');
 
   let screen: React.ReactNode;
   if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
@@ -200,6 +201,7 @@ function Main() {
             profile={profile}
             nav={navHere}
             onSaved={setProfile}
+            reloadProfile={reloadProfile}
             onLogout={async () => {
               await storage.clearToken();
               setProfile(null);
@@ -221,7 +223,7 @@ function Main() {
         screen = <GarminScreen profile={profile} nav={navHere} />;
         break;
       case 'calendar':
-        screen = <CalendarScreen profile={profile} nav={navHere} />;
+        screen = <HomeScreen profile={profile} nav={navHere} reloadProfile={reloadProfile} />;
         break;
       case 'plan':
         screen = <PlanScreen profile={profile} nav={navHere} />;
