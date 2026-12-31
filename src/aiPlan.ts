@@ -152,8 +152,17 @@ export function parseAiPlan(text: string, c: PlanConfig): Session[] {
   return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).slice(0, 400);
 }
 
-// Llama a la IA con la llave de la persona (directo desde el teléfono)
-export async function askAi(s: AiSettings, prompt: string): Promise<string> {
+// Modelos de Gemini con uso gratis, para probar si el escogido no tiene cupo
+export const GEMINI_FREE = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+
+class AiError extends Error { constructor(msg: string, public quota: 'zero' | 'busy' | null = null) { super(msg); } }
+
+function retrySecs(body: string) {
+  const m = body.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) || body.match(/retry in (\d+(?:\.\d+)?)s/i);
+  return m ? Math.ceil(Number(m[1])) : null;
+}
+
+async function callOnce(s: AiSettings, prompt: string): Promise<string> {
   let res: Response;
   try {
     if (s.provider === 'claude') {
@@ -176,15 +185,24 @@ export async function askAi(s: AiSettings, prompt: string): Promise<string> {
       });
     }
   } catch {
-    throw new Error('No se pudo conectar con la IA. Revisa tu internet.');
+    throw new AiError('No se pudo conectar con la IA. Revisa tu internet.');
   }
   const body = await res.text();
   if (!res.ok) {
-    if (res.status === 401 || res.status === 403) throw new Error('La IA rechazó tu llave. Revisa que esté bien copiada y activa.');
-    if (res.status === 404) throw new Error(`No existe el modelo «${s.model}». Cámbialo en «Mi IA».`);
-    if (res.status === 429) throw new Error('Llegaste al límite de uso de tu llave. Espera un poco o revisa tu saldo.');
-    if (res.status === 400 && /model/i.test(body)) throw new Error(`Modelo no válido: «${s.model}». Cámbialo en «Mi IA».`);
-    throw new Error(`La IA respondió con un error (${res.status}).`);
+    if (res.status === 401 || res.status === 403) throw new AiError('La IA rechazó tu llave. Revisa que esté bien copiada y activa.');
+    if (res.status === 404) throw new AiError(`No existe el modelo «${s.model}». Cámbialo en «Mi IA».`);
+    if (res.status === 429) {
+      const zero = /limit:\s*0\b/i.test(body) || /free_tier/i.test(body) && /limit:\s*0/i.test(body);
+      const secs = retrySecs(body);
+      if (s.provider === 'gemini' && zero)
+        throw new AiError(`«${s.model}» no tiene uso gratis con tu llave de Gemini. Escoge un modelo «Flash» en «Cambiar» o activa la facturación en Google AI Studio.`, 'zero');
+      if (/insufficient_quota|credit balance|billing/i.test(body))
+        throw new AiError('Tu cuenta de IA no tiene saldo. Agrega crédito o usa «IA copiar y pegar» (gratis).');
+      throw new AiError(`Se alcanzó el límite por minuto de «${s.model}».${secs ? ` Intenta en ${secs} s.` : ' Espera un minuto e intenta otra vez.'}`, 'busy');
+    }
+    if (res.status === 503 || res.status === 529) throw new AiError(`«${s.model}» está saturado ahorita. Intenta en un momento.`, 'busy');
+    if (res.status === 400 && /model/i.test(body)) throw new AiError(`Modelo no válido: «${s.model}». Cámbialo en «Mi IA».`);
+    throw new AiError(`La IA respondió con un error (${res.status}).`);
   }
   try {
     const j = JSON.parse(body);
@@ -192,7 +210,22 @@ export async function askAi(s: AiSettings, prompt: string): Promise<string> {
     if (s.provider === 'openai') return j.choices?.[0]?.message?.content ?? '';
     return (j.candidates?.[0]?.content?.parts ?? []).map((x: { text?: string }) => x.text ?? '').join('');
   } catch {
-    throw new Error('La respuesta de la IA llegó incompleta. Intenta otra vez.');
+    throw new AiError('La respuesta de la IA llegó incompleta. Intenta otra vez.');
+  }
+}
+
+// Llama a la IA con la llave de la persona (directo desde el teléfono).
+// Con Gemini, si el modelo escogido no tiene cupo, prueba solo con los modelos gratis.
+export async function askAi(s: AiSettings, prompt: string): Promise<{ text: string; model: string }> {
+  try {
+    return { text: await callOnce(s, prompt), model: s.model };
+  } catch (e) {
+    if (!(e instanceof AiError) || !e.quota || s.provider !== 'gemini') throw e;
+    for (const m of GEMINI_FREE.filter((x) => x !== s.model)) {
+      try { return { text: await callOnce({ ...s, model: m }, prompt), model: m }; }
+      catch (e2) { if (!(e2 instanceof AiError) || !e2.quota) throw e2; }
+    }
+    throw e;
   }
 }
 
