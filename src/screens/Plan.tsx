@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Linking, Pressable, Switch, View } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { KeyboardScroll } from '../KeyboardScroll';
+import { PlanReviewCard } from '../Review';
+import { SessionEditor, type EditTarget } from '../SessionEditor';
 import { api, type Plan, type Profile, type Sport } from '../api';
 import { DatePicker } from '../DatePicker';
 import { addDays, parseYmd, range, ymd } from '../dates';
@@ -69,6 +71,7 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
   const done = due.filter((x) => sessionStatus(x.target, x.done ?? 0, x.day, today) === 'done').length;
   const curWeek = weekStart(today);
   const [err, setErr] = useState(error);
+  const [edit, setEdit] = useState<EditTarget>(null);
 
   return (
     <Screen>
@@ -90,6 +93,8 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
           <ErrorText>{err}</ErrorText>
         </Card>
 
+        <PlanReviewCard profile={profile} plan={plan} setPlan={setPlan} />
+
         {weeks.map(([w, list], i) => {
           const load = list.reduce((a, b) => a + Number(b.target), 0);
           const past = weeks[i + 1] ? weeks[i + 1][0] <= today : false;
@@ -103,24 +108,29 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
                 const st = sessionStatus(x.target, x.done ?? 0, x.day, today);
                 const d = parseYmd(x.day);
                 return (
-                  <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.line }}>
+                  <Pressable key={x.id} onPress={() => { tap(); setEdit({ session: x }); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: C.line }}>
                     <Text style={{ width: 34, color: x.day === today ? C.accent : C.dim, fontFamily: FONT[700], fontSize: 12 }}>{DOW[(d.getDay() + 6) % 7]} {d.getDate()}</Text>
                     <View style={{ flex: 1 }}>
-                      <Text style={s.body}>{KIND_ICON[x.kind as Kind] ?? '•'} {x.title} <Text style={s.dim}>· {x.minutes} min</Text></Text>
+                      <Text style={s.body}>{KIND_ICON[x.kind as Kind] ?? '•'} {x.title} <Text style={s.dim}>· {x.minutes} min{x.edited ? ' · 📌' : ''}</Text></Text>
                       <Text style={s.hint} numberOfLines={1}>{sportIcon(x.sport)} {sportLabel(x.sport)}</Text>
                     </View>
                     <Text style={{ fontSize: 15, color: st === 'done' ? C.accent : st === 'partial' ? C.gold : C.dim }}>
-                      {st === 'done' ? '✓' : st === 'partial' ? '½' : st === 'missed' ? '–' : ''}
+                      {st === 'done' ? '✓' : st === 'partial' ? '½' : st === 'missed' ? '–' : '›'}
                     </Text>
-                  </View>
+                  </Pressable>
                 );
               })}
+              {!past ? (
+                <Pressable onPress={() => { tap(); const d = [w, ...range7(w)].find((x) => x >= today) ?? w; setEdit({ newDay: d }); }} style={{ paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line }}>
+                  <Text style={{ color: C.accent, fontFamily: FONT[700] }}>＋ Agregar sesión</Text>
+                </Pressable>
+              ) : null}
             </Card>
           );
         })}
 
         <Card>
-          <Text style={s.hint}>✓ = ese día hiciste al menos 60% del esfuerzo planeado (cualquier deporte cuenta). Toca un día en el Calendario para ver los detalles de cada sesión.</Text>
+          <Text style={s.hint}>✓ = ese día hiciste al menos 60% del esfuerzo planeado (cualquier deporte cuenta). Toca una sesión para cambiarla, moverla o borrarla; 📌 = la editaste tú y el ajuste automático la respeta.</Text>
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
             <Button title="🔁 Rehacer plan" kind="ghost" onPress={onRedo} style={{ flex: 1 }} />
             <Button title="Borrar plan" kind="danger" onPress={async () => {
@@ -130,9 +140,12 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
           </View>
         </Card>
       </KeyboardScroll>
+      <SessionEditor profile={profile} target={edit} onClose={() => setEdit(null)} onSaved={setPlan} />
     </Screen>
   );
 }
+
+const range7 = (w: string) => Array.from({ length: 6 }, (_, i) => ymd(addDays(parseYmd(w), i + 1)));
 
 function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profile; nav: Nav; prev?: Partial<PlanConfig>; onSaved: (p: Plan) => void; onCancel?: () => void }) {
   const nextMonday = weekStart(ymd(addDays(new Date(), 7)));

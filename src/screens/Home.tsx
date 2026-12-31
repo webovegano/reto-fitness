@@ -7,6 +7,7 @@ import { HealthPrompt } from './HealthPrompt';
 import { GarminCard } from './Garmin';
 import { GuideCard } from './Guide';
 import { TodayPlanCard } from './Calendar';
+import { AutoReviewCard } from '../Review';
 import { UpdateBanner } from '../Update';
 import { ago, challengeStatus, range } from '../dates';
 import { checkConnection, healthSupported, syncHealth, type ConnectionStatus } from '../health';
@@ -120,6 +121,7 @@ export function Home({ profile, nav, reloadProfile }: { profile: Profile; nav: N
 
         <GuideCard nav={nav} />
 
+        <AutoReviewCard profile={profile} nav={nav} />
         <TodayPlanCard profile={profile} nav={nav} />
 
         {garminDirect ? null : <HealthPrompt />}

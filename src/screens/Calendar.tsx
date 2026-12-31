@@ -6,6 +6,7 @@ import { tap } from '../haptics';
 import type { Nav } from '../nav';
 import { KIND_ICON, type Kind } from '../plan';
 import { Button, C, Card, ErrorText, FONT, fmtNum, Header, s, Screen, sportIcon, sportLabel, Text } from '../ui';
+import { SessionEditor, type EditTarget } from '../SessionEditor';
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DOW = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
@@ -33,6 +34,9 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
   const [sel, setSel] = useState(today);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [edit, setEdit] = useState<EditTarget>(null);
+  const [hasPlan, setHasPlan] = useState(false);
+  useEffect(() => { api.planGet(profile.token).then((p) => setHasPlan(!!p)).catch(() => {}); }, [profile.token]);
 
   const from = ymd(month);
   const to = ymd(new Date(month.getFullYear(), month.getMonth() + 1, 0));
@@ -134,7 +138,7 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
           {day?.plan.map((p) => {
             const st = sessionStatus(p.target, day.trimp, p.day, today);
             return (
-              <View key={p.id} style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: st === 'done' ? C.accent : C.line, borderRadius: 12, padding: 12, marginBottom: 10 }}>
+              <Pressable key={p.id} onPress={() => { tap(); setEdit({ session: p }); }} style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: st === 'done' ? C.accent : C.line, borderRadius: 12, padding: 12, marginBottom: 10 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={[s.body, { fontFamily: FONT[800], flex: 1 }]}>{KIND_ICON[p.kind as Kind] ?? '•'} {p.title}</Text>
                   <Text style={{ color: st === 'done' ? C.accent : st === 'partial' ? C.gold : st === 'missed' ? C.dim : C.text, fontFamily: FONT[700], fontSize: 13 }}>
@@ -143,7 +147,8 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
                 </View>
                 <Text style={s.dim}>{sportIcon(p.sport)} {sportLabel(p.sport)} · {p.minutes} min · ~{fmtNum(p.target)} pts de esfuerzo</Text>
                 {p.notes ? <Text style={[s.body, { marginTop: 6, fontSize: 14 }]}>{p.notes}</Text> : null}
-              </View>
+                <Text style={[s.hint, { marginTop: 6 }]}>{p.edited ? '📌 Editada por ti · ' : ''}Toca para cambiar, mover o borrar</Text>
+              </Pressable>
             );
           })}
           {day?.acts.map((a) => (
@@ -158,6 +163,11 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
             </Pressable>
           ))}
           {!day ? <Text style={s.dim}>{sel > today ? 'Nada planeado.' : 'Día de descanso.'}</Text> : null}
+          {hasPlan && sel >= today ? (
+            <Pressable onPress={() => { tap(); setEdit({ newDay: sel }); }} style={{ paddingTop: 10 }}>
+              <Text style={{ color: C.accent, fontFamily: FONT[700] }}>＋ Agregar sesión este día</Text>
+            </Pressable>
+          ) : null}
         </Card>
 
         <Card>
@@ -170,6 +180,7 @@ export function CalendarScreen({ profile, nav }: { profile: Profile; nav: Nav })
           </View>
         </Card>
       </ScrollView>
+      <SessionEditor profile={profile} target={edit} onClose={() => setEdit(null)} onSaved={() => load()} />
     </Screen>
   );
 }
