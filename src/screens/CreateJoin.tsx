@@ -2,12 +2,13 @@ import React, { useMemo, useState } from 'react';
 
 import { KeyboardScroll } from '../KeyboardScroll';
 import { api, type Challenge, type Metric, type Mode, type Profile } from '../api';
-import { addDays, range, ymd } from '../dates';
+import { addDays, daysBetween, parseYmd, range, ymd } from '../dates';
 import { Button, Card, Chips, ErrorText, Field, Header, Label, METRICS, Screen, s, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
+import { DatePicker } from '../DatePicker';
 
-type StartOpt = 'today' | 'tomorrow' | 'monday';
-type DurOpt = '7' | '14' | '30' | 'custom';
+type StartOpt = 'today' | 'tomorrow' | 'monday' | 'pick';
+type DurOpt = '7' | '14' | '30' | 'custom' | 'pick';
 
 function startDate(opt: StartOpt) {
   const now = new Date();
@@ -38,11 +39,15 @@ export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const days = dur === 'custom' ? Math.max(1, Math.min(365, Math.round(Number(customDays) || 0))) : Number(dur);
-  const { from, to } = useMemo(() => {
-    const f = startDate(start);
-    return { from: ymd(f), to: ymd(addDays(f, days - 1)) };
-  }, [start, days]);
+  const [pickStart, setPickStart] = useState(ymd(addDays(new Date(), 1)));
+  const [pickEnd, setPickEnd] = useState(ymd(addDays(new Date(), 30)));
+  const from = start === 'pick' ? pickStart : ymd(startDate(start));
+  const fixedDays = dur === 'custom' ? Math.max(1, Math.min(365, Math.round(Number(customDays) || 0))) : Number(dur);
+  const to = useMemo(() => {
+    if (dur === 'pick') return pickEnd < from ? from : pickEnd;
+    return ymd(addDays(parseYmd(from), fixedDays - 1));
+  }, [dur, pickEnd, from, fixedDays]);
+  const days = daysBetween(from, to) + 1;
 
   const create = async () => {
     setError(null);
@@ -106,8 +111,12 @@ export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }
               { value: 'today', label: 'Hoy' },
               { value: 'tomorrow', label: 'Mañana' },
               { value: 'monday', label: 'Próximo lunes' },
+              { value: 'pick', label: '📅 Otra fecha' },
             ]}
           />
+          {start === 'pick' ? (
+            <DatePicker value={pickStart} onChange={(d) => { setPickStart(d); if (pickEnd < d) setPickEnd(ymd(addDays(parseYmd(d), 29))); }} min={ymd(new Date())} />
+          ) : null}
           <Label>Dura</Label>
           <Chips
             value={dur}
@@ -117,12 +126,19 @@ export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }
               { value: '14', label: '2 semanas' },
               { value: '30', label: '30 días' },
               { value: 'custom', label: 'Otro' },
+              { value: 'pick', label: '📅 Hasta una fecha' },
             ]}
           />
+          {dur === 'pick' ? (
+            <>
+              <Text style={[s.dim, { marginBottom: 8 }]}>Último día del reto:</Text>
+              <DatePicker value={to} onChange={setPickEnd} min={from} max={ymd(addDays(parseYmd(from), 365))} rangeFrom={from} />
+            </>
+          ) : null}
           {dur === 'custom' ? (
             <Field label="Días" value={customDays} onChangeText={setCustomDays} keyboardType="number-pad" maxLength={3} />
           ) : null}
-          <Text style={[s.body, { marginBottom: 14 }]}>📅 {range(from, to)} ({days} días)</Text>
+          <Text style={[s.body, { marginBottom: 14 }]}>📅 {range(from, to)} ({days} {days === 1 ? 'día' : 'días'})</Text>
           <ErrorText>{error}</ErrorText>
           <Button title="Crear y compartir código" onPress={create} loading={busy} />
         </Card>

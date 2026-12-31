@@ -2,13 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api, EMOJIS, type Board, type Emoji, type Profile } from '../api';
 import { CumulativeChart } from '../Chart';
-import { ago, challengeStatus, dateTime, range } from '../dates';
+import { ago, challengeStatus, dateTime, daysBetween, range } from '../dates';
 import { KeyboardScroll } from '../KeyboardScroll';
 import { confirm, copy, shareText } from '../platform';
 import { shareCard } from '../shareCard';
 import { Avatar } from '../art';
 import { Button, C, Card, ErrorText, Field, Header, Loading, METRICS, PLAYER_COLORS, Screen, fmtValue, s, sportIcon, Text, FONT, GradientCard, ProgressBar } from '../ui';
 import type { Nav } from '../nav';
+import { DatePicker } from '../DatePicker';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 
@@ -18,6 +19,9 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
   const [refreshing, setRefreshing] = useState(false);
   const [menu, setMenu] = useState(false);
   const [goalEdit, setGoalEdit] = useState<string | null>(null);
+  const [owner, setOwner] = useState(false);
+  const [dates, setDates] = useState<{ from: string; to: string; step: 'from' | 'to' } | null>(null);
+  useEffect(() => { api.challengeIsOwner(profile.token, code).then(setOwner).catch(() => {}); }, [code, profile.token]);
   const cardRef = useRef<React.ComponentRef<typeof View>>(null);
 
   const load = useCallback(async () => {
@@ -297,6 +301,9 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
                 }}
               />
             ) : null}
+            {owner ? (
+              <MenuItem label="📅 Cambiar fechas" onPress={() => { setMenu(false); setDates({ from: c.starts_on, to: c.ends_on, step: 'from' }); }} />
+            ) : null}
             <MenuItem label="🔗 Copiar código" onPress={() => { setMenu(false); copy(c.code, 'Código copiado'); }} />
             <MenuItem
               label="🚪 Salirme del reto"
@@ -314,6 +321,48 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
             />
           </View>
         </Pressable>
+      </Modal>
+
+      {/* Cambiar fechas (solo quien creó el reto) */}
+      <Modal visible={dates !== null} transparent animationType="slide" onRequestClose={() => setDates(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}>
+          {dates ? (
+            <ScrollView style={{ maxHeight: '92%' }} contentContainerStyle={{ backgroundColor: C.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 36 }}>
+              <Text style={s.h2}>Fechas de «{c.name}»</Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                {(['from', 'to'] as const).map((k) => (
+                  <Pressable key={k} style={{ flex: 1 }} onPress={() => setDates({ ...dates, step: k })}>
+                    <View style={{ borderRadius: 12, borderWidth: 1.5, borderColor: dates.step === k ? C.accent : C.line, padding: 10 }}>
+                      <Text style={s.dim}>{k === 'from' ? 'Empieza' : 'Termina'}</Text>
+                      <Text style={[s.body, { fontFamily: FONT[800] }]}>{range(dates[k], dates[k]).split(' – ')[0]}</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+              {dates.step === 'from' ? (
+                <DatePicker value={dates.from} onChange={(d) => setDates({ from: d, to: dates.to < d ? d : dates.to, step: 'to' })} />
+              ) : (
+                <DatePicker value={dates.to} onChange={(d) => setDates({ ...dates, to: d })} min={dates.from} rangeFrom={dates.from} />
+              )}
+              <Text style={[s.body, { marginBottom: 12 }]}>📅 {range(dates.from, dates.to)} ({daysBetween(dates.from, dates.to) + 1} días)</Text>
+              <Text style={[s.hint, { marginBottom: 12 }]}>Todos los del reto ven el cambio y la tabla se recalcula con los entrenos de esas fechas.</Text>
+              <Button
+                title="Guardar fechas"
+                onPress={async () => {
+                  try {
+                    await api.updateChallengeDates(profile.token, c.code, dates.from, dates.to);
+                    setDates(null);
+                    load();
+                  } catch (e) {
+                    setError((e as Error).message);
+                    setDates(null);
+                  }
+                }}
+              />
+              <Button title="Cancelar" kind="ghost" onPress={() => setDates(null)} style={{ marginTop: 10 }} />
+            </ScrollView>
+          ) : null}
+        </View>
       </Modal>
 
       {/* Editar meta */}
