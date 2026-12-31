@@ -209,13 +209,44 @@ async function probe(d: Due) {
   return out;
 }
 
+// Diagnóstico de rutas GPS
+async function probeRoute(d: Due) {
+  const b = await bearerFor(d);
+  const get = async (path: string) => {
+    const r = await fetch(GARMIN + path, { headers: { Accept: 'application/json', Authorization: `Bearer ${b.token}` } });
+    const t = await r.text();
+    let j = null; try { j = JSON.parse(t); } catch { /* */ }
+    return { status: r.status, j, t: t.slice(0, 300) };
+  };
+  const from = ymd(new Date(Date.now() - 30 * 86400000)), to = ymd(new Date(Date.now() + 86400000));
+  const list = await get(`/activitylist-service/activities/search/activities?start=0&limit=5&startDate=${from}&endDate=${to}`);
+  const out = [];
+  for (const a of Array.isArray(list.j) ? list.j : []) {
+    const det = await get(`/activity-service/activity/${a.activityId}/details?maxChartSize=200&maxPolylineSize=200`);
+    const poly = det.j?.geoPolylineDTO?.polyline ?? [];
+    const full = await get(`/activity-service/activity/${a.activityId}/polyline/full-resolution/`);
+    out.push({
+      type: a.activityType?.typeKey, hasLatLng: a.startLatitude != null, listKeys: Object.keys(a).filter((k) => /lat|lon|poly|gps/i.test(k)),
+      details: det.status, detKeys: det.j ? Object.keys(det.j) : det.t, polyN: poly.length, p0: poly[0] ? Object.keys(poly[0]) : null,
+      descriptors: (det.j?.metricDescriptors ?? []).map((m: { key: string; metricsIndex: number }) => `${m.metricsIndex}:${m.key}`).join(','),
+      metricsN: (det.j?.activityDetailMetrics ?? []).length,
+      full: full.status, fullKeys: full.j ? Object.keys(full.j) : full.t.slice(0, 120),
+    });
+    await sleep(300);
+  }
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (!PUSH_SECRET || req.headers.get('x-push-secret') !== PUSH_SECRET) {
     return new Response('no autorizado', { status: 401 });
   }
-  let body: { player_token?: string; probe?: boolean } = {};
+  let body: { player_token?: string; probe?: boolean; probe_route?: boolean } = {};
   try { body = await req.json(); } catch { /* vacío */ }
   const due = await rpc<Due[]>('rf_garmin_due', { p_secret: PUSH_SECRET, p_player_token: body.player_token ?? null });
+  if (body.probe_route && body.player_token && due?.[0]) {
+    return new Response(JSON.stringify(await probeRoute(due[0])), { headers: { 'Content-Type': 'application/json' } });
+  }
   if (body.probe && body.player_token && due?.[0]) {
     return new Response(JSON.stringify(await probe(due[0])), { headers: { 'Content-Type': 'application/json' } });
   }
