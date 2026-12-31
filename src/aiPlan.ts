@@ -31,8 +31,36 @@ const DOW_ES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado',
 
 export function planWindow(c: PlanConfig) {
   const from = [weekStart(c.start), ymd(new Date())].sort().pop()!;
-  const to = ymd(addDays(parseYmd(weekStart(c.start)), c.weeks * 7 - 1));
+  const to = c.eventDate ? c.eventDate : ymd(addDays(parseYmd(weekStart(c.start)), c.weeks * 7 - 1));
   return { from, to };
+}
+
+// Modelos que tiene disponibles esa llave (para escoger)
+export async function listModels(provider: Provider, key: string): Promise<{ id: string; label: string }[]> {
+  let r: Response;
+  try {
+    if (provider === 'gemini') r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`);
+    else if (provider === 'openai') r = await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${key}` } });
+    else r = await fetch('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } });
+  } catch {
+    throw new Error('No se pudo conectar para ver los modelos.');
+  }
+  if (r.status === 401 || r.status === 403 || r.status === 400) throw new Error('La llave no es válida (o no tiene permiso).');
+  if (!r.ok) throw new Error(`No se pudieron cargar los modelos (${r.status}).`);
+  const j = await r.json();
+  if (provider === 'gemini') {
+    return (j.models ?? [])
+      .filter((m: { supportedGenerationMethods?: string[]; name: string }) => m.supportedGenerationMethods?.includes('generateContent') && /gemini/i.test(m.name) && !/(embedding|tts|image|vision-only|aqa)/i.test(m.name))
+      .map((m: { name: string; displayName?: string }) => ({ id: m.name.replace(/^models\//, ''), label: m.displayName ?? m.name.replace(/^models\//, '') }))
+      .reverse();
+  }
+  if (provider === 'openai') {
+    return (j.data ?? [])
+      .filter((m: { id: string }) => /^(gpt-|o\d|chatgpt)/i.test(m.id) && !/(audio|realtime|transcribe|tts|image|search|embedding|instruct)/i.test(m.id))
+      .sort((a: { created: number }, b: { created: number }) => b.created - a.created)
+      .map((m: { id: string }) => ({ id: m.id, label: m.id }));
+  }
+  return (j.data ?? []).map((m: { id: string; display_name?: string }) => ({ id: m.id, label: m.display_name ?? m.id }));
 }
 
 // Resumen de lo que ha entrenado en las últimas 4 semanas
@@ -52,6 +80,7 @@ export function recentSummary(acts: Activity[]) {
 export function buildPrompt(c: PlanConfig, p: Profile, recent: string, notes: string) {
   const { from, to } = planWindow(c);
   const goal = GOALS.find((g) => g.value === c.goal);
+  const goalTxt = c.goal === 'custom' ? (c.goalText?.trim() || 'Mejorar condición') : `${goal?.label} (${goal?.help})`;
   const level = LEVELS.find((l) => l.value === c.level);
   const age = new Date().getFullYear() - p.birth_year;
   const days = [...c.weekdays].sort().map((d) => DOW_ES[d]).join(', ');
@@ -59,7 +88,7 @@ export function buildPrompt(c: PlanConfig, p: Profile, recent: string, notes: st
   return `Eres un entrenador personal certificado. Arma un plan de entrenamiento en español para esta persona.
 
 DATOS
-- Objetivo: ${goal?.label} (${goal?.help})
+- Objetivo: ${goalTxt}${c.eventDate ? `\n- Fecha de la competencia: ${c.eventDate}. La última sesión debe ser la competencia ese mismo día (kind "race"), con afinación (menos carga) las semanas previas.` : ''}
 - Nivel: ${level?.label} (${level?.help})
 - ${p.sex === 'f' ? 'Mujer' : 'Hombre'}, ${age} años, ${p.weight_kg} kg, FC en reposo ${p.resting_hr} lpm, FC máxima ${p.max_hr_used} lpm
 - Días disponibles: ${days} (${c.weekdays.length} por semana). Los demás días son de descanso.
