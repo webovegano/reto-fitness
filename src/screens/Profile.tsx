@@ -6,6 +6,7 @@ import { KeyboardScroll } from '../KeyboardScroll';
 import { api, type Activity, type Profile } from '../api';
 import { dateTime } from '../dates';
 import { confirm, copy, notify } from '../platform';
+import { VersionCard } from '../Update';
 import { Button, C, Card, Chips, ErrorText, Header, Loading, Screen, s, sportIcon, sportLabel, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 import { RouteThumb } from '../RouteMap';
@@ -33,6 +34,7 @@ export function ProfileScreen({
           <Text style={[s.hint, { marginTop: 10 }]}>FC máxima usada en tus cálculos: {profile.max_hr_used} lpm.</Text>
         </Card>
 
+        <VersionCard />
         <AlertsCard token={profile.token} showWhenOn />
         <HealthExtrasCard />
         <Pressable onPress={() => nav.push({ name: 'guide' })}>
