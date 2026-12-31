@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
 import { api, type Plan, type Profile, type Sport } from '../api';
 import { DatePicker } from '../DatePicker';
 import { addDays, parseYmd, range, ymd } from '../dates';
 import { success, tap } from '../haptics';
 import type { Nav } from '../nav';
-import { confirm } from '../platform';
+import { confirm, copyText, pasteText } from '../platform';
+import { askAi, buildPrompt, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
 import { GOALS, KIND_ICON, LEVELS, generatePlan, weekStart, type Goal, type Kind, type Level, type PlanConfig, type Session } from '../plan';
-import { Button, C, Card, Chips, ErrorText, FONT, fmtNum, Header, Label, Loading, s, Screen, sportIcon, sportLabel, SPORTS, Text } from '../ui';
+import { Button, C, Card, Chips, ErrorText, Field, FONT, fmtNum, Header, Label, Loading, s, Screen, sportIcon, sportLabel, SPORTS, Text } from '../ui';
 import { sessionStatus } from './Calendar';
 
 const DOW = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
@@ -144,6 +145,16 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
   const [preview, setPreview] = useState<Session[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notes, setNotes] = useState((prev as { notes?: string } | undefined)?.notes ?? '');
+  const [method, setMethod] = useState<'rules' | 'key' | 'paste'>('rules');
+  const [source, setSource] = useState<'rules' | 'key' | 'paste'>('rules');
+  const [ai, setAi] = useState<AiSettings | null>(null);
+  const [aiEdit, setAiEdit] = useState<AiSettings>({ provider: 'gemini', key: '', model: PROVIDERS.gemini.model });
+  const [editingAi, setEditingAi] = useState(false);
+  const [recent, setRecent] = useState('');
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { loadAi().then((a) => { setAi(a); if (a) setAiEdit(a); }); }, []);
+  useEffect(() => { api.myActivities(profile.token, 80).then((l) => setRecent(recentSummary(l))).catch(() => setRecent('')); }, [profile.token]);
 
   useEffect(() => {
     baselineOf(profile.token).then((b) => {
@@ -157,18 +168,57 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
 
   const start = startOpt === 'this' ? thisMonday : startOpt === 'next' ? nextMonday : pick;
   const cfg: PlanConfig = { goal, level, weekdays: [...days].sort(), weeks: Number(weeks), start, cardio, baseline };
-  const build = () => {
+  const prompt = useMemo(() => buildPrompt(cfg, profile, recent, notes), [goal, level, days, weeks, start, cardio, baseline, recent, notes, profile]);
+  const check = () => {
     setError(null);
-    if (days.length < 2) return setError('Escoge al menos 2 días por semana.');
+    if (days.length < 2) { setError('Escoge al menos 2 días por semana.'); return false; }
+    return true;
+  };
+  const build = () => {
+    if (!check()) return;
     const p = generatePlan(cfg);
     if (!p.length) return setError('No quedó ninguna sesión: revisa los días y la fecha de inicio.');
+    setSource('rules');
     setPreview(p);
+  };
+  const buildWithKey = async () => {
+    if (!check()) return;
+    if (!ai) { setEditingAi(true); return setError('Primero guarda tu llave de IA.'); }
+    setBusy(true);
+    try {
+      const text = await askAi(ai, prompt);
+      setSource('key');
+      setPreview(parseAiPlan(text, cfg));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const openAi = async (t: (typeof pasteTargets)[number]) => {
+    if (!check()) return;
+    tap();
+    try { await copyText(prompt); setCopied(true); } catch {}
+    const url = t.url(prompt);
+    if (url && url.length < 7500) Linking.openURL(url);
+    else if (t.home) Linking.openURL(t.home);
+  };
+  const pasteAnswer = async () => {
+    setError(null);
+    const text = await pasteText();
+    if (!text.trim()) return setError('No hay nada copiado. En la app de IA copia toda la respuesta y vuelve a tocar «Pegar respuesta».');
+    try {
+      setSource('paste');
+      setPreview(parseAiPlan(text, cfg));
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
   const save = async () => {
     if (!preview) return;
     setBusy(true);
     try {
-      const p = await api.planSave(profile.token, goal, cfg, preview, true);
+      const p = await api.planSave(profile.token, goal, { ...cfg, notes, source }, preview, true);
       success();
       onSaved(p);
     } catch (e) {
@@ -190,14 +240,14 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
         <ScrollView contentContainerStyle={s.content}>
           <Card style={{ borderColor: C.accent }}>
             <Text style={s.h2}>{GOALS.find((g) => g.value === goal)?.icon} {GOALS.find((g) => g.value === goal)?.label}</Text>
-            <Text style={s.dim}>{range(preview[0].day, preview[preview.length - 1].day)} · {preview.length} sesiones · {days.length} días por semana</Text>
+            <Text style={s.dim}>{range(preview[0].day, preview[preview.length - 1].day)} · {preview.length} sesiones · {source === 'rules' ? 'hecho con reglas' : `hecho con IA${source === 'key' && ai ? ` (${PROVIDERS[ai.provider].label})` : ''}`}</Text>
             <Text style={[s.hint, { marginTop: 10 }]}>Esfuerzo por semana</Text>
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, height: 70, marginTop: 6 }}>
               {loads.map((l, i) => (
-                <View key={i} style={{ flex: 1, height: Math.max(6, (l / max) * 70), borderRadius: 4, backgroundColor: (i + 1) % 4 === 0 ? C.blue : C.accent }} />
+                <View key={i} style={{ flex: 1, height: Math.max(6, (l / max) * 70), borderRadius: 4, backgroundColor: (i + 1) % 4 === 0 && source === 'rules' ? C.blue : C.accent }} />
               ))}
             </View>
-            <Text style={[s.hint, { marginTop: 6 }]}>Sube poco a poco; las barras azules son semanas de descarga para recuperarte.{baseline ? ` Arranca cerca de lo que ya haces (~${fmtNum(baseline)} pts/semana).` : ''}</Text>
+            <Text style={[s.hint, { marginTop: 6 }]}>{source === 'rules' ? `Sube poco a poco; las barras azules son semanas de descarga para recuperarte.${baseline ? ` Arranca cerca de lo que ya haces (~${fmtNum(baseline)} pts/semana).` : ''}` : 'Revisa que te suene razonable. El esfuerzo de cada sesión lo calcula la app según su tipo y duración.'}</Text>
           </Card>
           <Card>
             <Text style={s.h2}>Primera semana</Text>
@@ -213,6 +263,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
           </Card>
           <ErrorText>{error}</ErrorText>
           <Button title="Guardar plan" onPress={save} loading={busy} />
+          {source !== 'rules' ? <Button title="Pedir otro a la IA" kind="ghost" onPress={() => { setPreview(null); if (source === 'key') buildWithKey(); }} style={{ marginTop: 10 }} /> : null}
           <Button title="Cambiar respuestas" kind="ghost" onPress={() => setPreview(null)} style={{ marginTop: 10 }} />
         </ScrollView>
       </Screen>
@@ -255,8 +306,86 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
           <Chips value={startOpt} onChange={setStartOpt} options={[{ value: 'this', label: 'Esta semana' }, { value: 'next', label: 'Próximo lunes' }, { value: 'pick', label: '📅 Otra fecha' }]} />
           {startOpt === 'pick' ? <DatePicker value={pick} onChange={setPick} min={ymd(new Date())} /> : null}
 
+          <Field label="Notas (opcional, las lee la IA)" value={notes} onChangeText={setNotes} multiline maxLength={400}
+            placeholder="Ej.: juego fútbol los martes, me duele la rodilla, solo tengo 45 min entre semana…" style={[s.input, { minHeight: 70, textAlignVertical: 'top' }]} />
+
+          <Label>¿Cómo lo armamos?</Label>
+          {([
+            ['rules', '📐', 'Con reglas', 'Gratis e instantáneo. Progresión probada, sin IA.'],
+            ['key', '🔑', 'IA con mi llave', 'Automático: la app le pregunta a tu IA (Gemini, Claude o ChatGPT).'],
+            ['paste', '📋', 'IA copiar y pegar', 'Gratis con la IA que ya usas: copias el mensaje, pegas su respuesta.'],
+          ] as const).map(([k, icon, title, help]) => (
+            <Pressable key={k} onPress={() => { tap(); setMethod(k); setError(null); }}>
+              <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', padding: 12, borderRadius: 14, marginBottom: 8,
+                borderWidth: 1.5, borderColor: method === k ? C.accent : C.line, backgroundColor: method === k ? 'rgba(198,244,50,0.08)' : C.card2 }}>
+                <Text style={{ fontSize: 24 }}>{icon}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.body, { fontFamily: FONT[800] }]}>{title}</Text>
+                  <Text style={s.hint}>{help}</Text>
+                </View>
+                <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: method === k ? C.accent : C.dim, alignItems: 'center', justifyContent: 'center' }}>
+                  {method === k ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: C.accent }} /> : null}
+                </View>
+              </View>
+            </Pressable>
+          ))}
+
+          {method === 'key' ? (
+            ai && !editingAi ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 6 }}>
+                <Text style={s.dim}>Tu IA: {PROVIDERS[ai.provider].icon} {PROVIDERS[ai.provider].label} · {ai.model}</Text>
+                <Pressable onPress={() => setEditingAi(true)} hitSlop={8}><Text style={{ color: C.accent, fontFamily: FONT[700] }}>Cambiar</Text></Pressable>
+              </View>
+            ) : (
+              <View style={{ backgroundColor: C.card2, borderRadius: 14, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: C.line }}>
+                <Text style={[s.body, { fontFamily: FONT[800], marginBottom: 8 }]}>Mi IA</Text>
+                <Chips value={aiEdit.provider} onChange={(v: Provider) => setAiEdit({ provider: v, key: aiEdit.provider === v ? aiEdit.key : '', model: PROVIDERS[v].model })}
+                  options={(['gemini', 'claude', 'openai'] as Provider[]).map((p) => ({ value: p, label: `${PROVIDERS[p].icon} ${PROVIDERS[p].label}${PROVIDERS[p].free ? ' (gratis)' : ''}` }))} />
+                <Text style={[s.hint, { marginTop: -6, marginBottom: 8 }]}>{PROVIDERS[aiEdit.provider].keyHelp}</Text>
+                <Button title={`Sacar mi llave de ${PROVIDERS[aiEdit.provider].label}`} kind="ghost" onPress={() => Linking.openURL(PROVIDERS[aiEdit.provider].keyUrl)} style={{ marginBottom: 10 }} />
+                <Text style={s.label}>Llave (API key)</Text>
+                <TextInput value={aiEdit.key} onChangeText={(t) => setAiEdit({ ...aiEdit, key: t.trim() })} secureTextEntry autoCapitalize="none" autoCorrect={false}
+                  placeholder="Pégala aquí" placeholderTextColor={C.dim} style={[s.input, { marginBottom: 6 }]} />
+                <Pressable onPress={async () => { const t = (await pasteText()).trim(); if (t) setAiEdit({ ...aiEdit, key: t }); }} style={{ marginBottom: 10 }}>
+                  <Text style={{ color: C.accent, fontFamily: FONT[700] }}>📋 Pegar llave</Text>
+                </Pressable>
+                <Text style={s.label}>Modelo</Text>
+                <TextInput value={aiEdit.model} onChangeText={(t) => setAiEdit({ ...aiEdit, model: t.trim() })} autoCapitalize="none" autoCorrect={false}
+                  placeholderTextColor={C.dim} style={[s.input, { marginBottom: 6 }]} />
+                <Text style={[s.hint, { marginBottom: 10 }]}>Déjalo así si no sabes. Si la IA dice que el modelo no existe, pon el nombre de uno actual de tu cuenta.</Text>
+                <Text style={[s.hint, { marginBottom: 10 }]}>🔒 Tu llave se guarda solo en este teléfono y se usa directo con {PROVIDERS[aiEdit.provider].label}; nunca pasa por el servidor de Reto Fitness.</Text>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <Button title="Guardar llave" disabled={aiEdit.key.length < 20 || !aiEdit.model} style={{ flex: 1 }}
+                    onPress={async () => { await saveAi(aiEdit); setAi(aiEdit); setEditingAi(false); setError(null); success(); }} />
+                  {ai ? <Button title="Borrar" kind="danger" onPress={async () => { await clearAi(); setAi(null); setAiEdit({ provider: 'gemini', key: '', model: PROVIDERS.gemini.model }); }} /> : null}
+                </View>
+              </View>
+            )
+          ) : null}
+
+          {method === 'paste' ? (
+            <View style={{ backgroundColor: C.card2, borderRadius: 14, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: C.line }}>
+              <Text style={[s.body, { fontFamily: FONT[800] }]}>1. Abre tu IA con el mensaje</Text>
+              <Text style={[s.hint, { marginBottom: 8 }]}>Copiamos el mensaje con tus datos. ChatGPT y Claude se abren con él ya escrito; en las demás solo pégalo y envíalo.</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                {pasteTargets.map((t) => (
+                  <Pressable key={t.id} onPress={() => openAi(t)}>
+                    <View style={{ paddingVertical: 9, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: C.line, backgroundColor: C.card }}>
+                      <Text style={{ color: C.text, fontFamily: FONT[700] }}>{t.icon} {t.id === 'other' ? 'Solo copiar' : t.label}</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+              {copied ? <Text style={[s.hint, { color: C.accent, marginBottom: 8 }]}>✓ Mensaje copiado</Text> : null}
+              <Text style={[s.body, { fontFamily: FONT[800], marginTop: 4 }]}>2. Copia toda su respuesta y regresa</Text>
+              <Button title="📋 Pegar respuesta" onPress={pasteAnswer} style={{ marginTop: 8 }} />
+            </View>
+          ) : null}
+
           <ErrorText>{error}</ErrorText>
-          <Button title="Generar plan" onPress={build} />
+          {method === 'rules' ? <Button title="Generar plan" onPress={build} /> : null}
+          {method === 'key' && ai && !editingAi ? <Button title={`✨ Generar con ${PROVIDERS[ai.provider].label}`} onPress={buildWithKey} loading={busy} /> : null}
+          {busy ? <Text style={[s.hint, { marginTop: 8, textAlign: 'center' }]}>La IA está armando tu plan… puede tardar hasta un minuto.</Text> : null}
           <Text style={[s.hint, { marginTop: 10 }]}>Es una guía general, no consejo médico. Si tienes alguna lesión o condición, consulta a un profesional antes de subir la intensidad.</Text>
         </Card>
       </ScrollView>
