@@ -77,8 +77,10 @@ export function recentSummary(acts: Activity[]) {
   return [...m.entries()].map(([sp, x]) => `${SPORTS[sp as Sport]?.label ?? sp}: ${x.n} veces, ${Math.round(x.min)} min en total`).join('; ');
 }
 
-export function buildPrompt(c: PlanConfig, p: Profile, recent: string, notes: string) {
+export interface Block { from: string; to: string; i: number; n: number }
+export function buildPrompt(c: PlanConfig, p: Profile, recent: string, notes: string, block?: Block) {
   const { from, to } = planWindow(c);
+  const bf = block?.from ?? from, bt = block?.to ?? to;
   const goal = GOALS.find((g) => g.value === c.goal);
   const goalTxt = c.goal === 'custom' ? (c.goalText?.trim() || 'Mejorar condición') : `${goal?.label} (${goal?.help})`;
   const level = LEVELS.find((l) => l.value === c.level);
@@ -99,8 +101,9 @@ DATOS
 REGLAS DEL PLAN
 - Progresión gradual (no más de ~10% de carga por semana) y una semana de descarga cada 3–4 semanas.
 - Intensidades por zonas de frecuencia cardíaca; explica cada sesión de forma concreta (calentamiento, bloques, series, ritmos o zonas, enfriamiento).
-- Solo usa fechas entre ${from} y ${to}, en los días disponibles (salvo que las notas pidan otra cosa).
-- Respeta lesiones o condiciones mencionadas; si algo suena riesgoso, sé conservador.
+- Solo usa fechas entre ${bf} y ${bt}, en los días disponibles (salvo que las notas pidan otra cosa).
+- Respeta lesiones o condiciones mencionadas; si algo suena riesgoso, sé conservador.${block && block.n > 1 ? `
+- IMPORTANTE: este es el bloque ${block.i} de ${block.n} del plan. Genera SOLO las sesiones del ${bf} al ${bt}. Ubica este bloque en la fase que le toca del plan completo (${block.i === 1 ? 'arranque y base' : block.i === block.n ? 'parte final' + (c.eventDate ? ', afinación y competencia' : '') : 'construcción progresiva'}), con la carga que corresponde a esas semanas.` : ''}
 
 FORMATO DE RESPUESTA
 Responde SOLO con un JSON válido (sin texto antes ni después, sin markdown), con esta forma exacta:
@@ -131,10 +134,10 @@ const KIND_WORDS: [RegExp, Kind][] = [
   [/hiit/i, 'hiit'], [/(fuerza|strength)/i, 'strength'], [/(carrera|race|prueba)/i, 'race'], [/(movil|estira|mobility|yoga)/i, 'mobility'],
 ];
 
-export function parseAiPlan(text: string, c: PlanConfig): Session[] {
+export function parseAiPlan(text: string, c: PlanConfig, range?: { from: string; to: string }): Session[] {
   const j = extractJson(text) as { sessions?: unknown[] } | unknown[];
   const list = Array.isArray(j) ? j : Array.isArray((j as { sessions?: unknown[] }).sessions) ? (j as { sessions: unknown[] }).sessions : [];
-  const { from, to } = planWindow(c);
+  const { from, to } = range ?? planWindow(c);
   const out: Session[] = [];
   for (const raw of list) {
     const r = raw as Record<string, unknown>;
@@ -155,39 +158,60 @@ export function parseAiPlan(text: string, c: PlanConfig): Session[] {
 // Modelos de Gemini con uso gratis, para probar si el escogido no tiene cupo
 export const GEMINI_FREE = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 
-class AiError extends Error { constructor(msg: string, public quota: 'zero' | 'busy' | null = null) { super(msg); } }
+type Quota = 'zero' | 'busy' | 'slow' | null;
+class AiError extends Error {
+  quota: Quota;
+  constructor(msg: string, quota: Quota = null) { super(msg); this.quota = quota; }
+}
 
 function retrySecs(body: string) {
   const m = body.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) || body.match(/retry in (\d+(?:\.\d+)?)s/i);
   return m ? Math.ceil(Number(m[1])) : null;
 }
 
-async function callOnce(s: AiSettings, prompt: string): Promise<string> {
+const TIMEOUT_MS = 150000;
+async function callOnce(s: AiSettings, prompt: string, signal?: AbortSignal): Promise<string> {
   let res: Response;
+  const ctl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, TIMEOUT_MS);
+  const onAbort = () => ctl.abort();
+  signal?.addEventListener('abort', onAbort);
   try {
     if (s.provider === 'claude') {
       res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': s.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
         body: JSON.stringify({ model: s.model, max_tokens: 16000, messages: [{ role: 'user', content: prompt }] }),
+        signal: ctl.signal,
       });
     } else if (s.provider === 'openai') {
       res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', Authorization: `Bearer ${s.key}` },
         body: JSON.stringify({ model: s.model, messages: [{ role: 'user', content: prompt }], response_format: { type: 'json_object' } }),
+        signal: ctl.signal,
       });
     } else {
       res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.model)}:generateContent?key=${encodeURIComponent(s.key)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } }),
+        signal: ctl.signal,
       });
     }
   } catch {
+    clearTimeout(timer); signal?.removeEventListener('abort', onAbort);
+    if (signal?.aborted) throw new AiError('Cancelado.');
+    if (timedOut) throw new AiError(`«${s.model}» tardó demasiado en contestar.`, 'slow');
     throw new AiError('No se pudo conectar con la IA. Revisa tu internet.');
   }
-  const body = await res.text();
+  let body: string;
+  try { body = await res.text(); }
+  catch {
+    if (signal?.aborted) throw new AiError('Cancelado.');
+    throw new AiError(timedOut ? `«${s.model}» tardó demasiado en contestar.` : 'Se cortó la conexión con la IA.', timedOut ? 'slow' : null);
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) throw new AiError('La IA rechazó tu llave. Revisa que esté bien copiada y activa.');
     if (res.status === 404) throw new AiError(`No existe el modelo «${s.model}». Cámbialo en «Mi IA».`);
@@ -216,17 +240,74 @@ async function callOnce(s: AiSettings, prompt: string): Promise<string> {
 
 // Llama a la IA con la llave de la persona (directo desde el teléfono).
 // Con Gemini, si el modelo escogido no tiene cupo, prueba solo con los modelos gratis.
-export async function askAi(s: AiSettings, prompt: string): Promise<{ text: string; model: string }> {
+export async function askAi(s: AiSettings, prompt: string, signal?: AbortSignal): Promise<{ text: string; model: string }> {
   try {
-    return { text: await callOnce(s, prompt), model: s.model };
+    return { text: await callOnce(s, prompt, signal), model: s.model };
   } catch (e) {
     if (!(e instanceof AiError) || !e.quota || s.provider !== 'gemini') throw e;
     for (const m of GEMINI_FREE.filter((x) => x !== s.model)) {
-      try { return { text: await callOnce({ ...s, model: m }, prompt), model: m }; }
+      try { return { text: await callOnce({ ...s, model: m }, prompt, signal), model: m }; }
       catch (e2) { if (!(e2 instanceof AiError) || !e2.quota) throw e2; }
     }
     throw e;
   }
+}
+
+// Planes largos: se piden por bloques de 8 semanas (3 a la vez) para que la IA no se trabe
+export const BLOCK_WEEKS = 8;
+export function planBlocks(c: PlanConfig): Block[] {
+  const { from, to } = planWindow(c);
+  const out: { from: string; to: string }[] = [];
+  let a = from;
+  while (a <= to) {
+    let b = ymd(addDays(parseYmd(weekStart(a)), BLOCK_WEEKS * 7 - 1));
+    if (b > to) b = to;
+    out.push({ from: a, to: b });
+    a = ymd(addDays(parseYmd(b), 1));
+  }
+  // si el último bloque es muy cortito, se une al anterior
+  if (out.length > 1) {
+    const last = out[out.length - 1];
+    if ((parseYmd(last.to).getTime() - parseYmd(last.from).getTime()) / 86400000 < 20) { out[out.length - 2].to = last.to; out.pop(); }
+  }
+  return out.map((x, i) => ({ ...x, i: i + 1, n: out.length }));
+}
+
+export async function generateAiPlan(
+  s: AiSettings, c: PlanConfig, p: Profile, recent: string, notes: string,
+  onProgress: (done: number, total: number) => void, signal?: AbortSignal,
+): Promise<{ sessions: Session[]; model: string }> {
+  const blocks = planBlocks(c);
+  let model = s.model;
+  let done = 0;
+  onProgress(0, blocks.length);
+  const results: Session[][] = new Array(blocks.length);
+  const runOne = async (b: Block) => {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal?.aborted) throw new AiError('Cancelado.');
+      try {
+        const r = await askAi({ ...s, model }, buildPrompt(c, p, recent, notes, b), signal);
+        if (r.model !== model) model = r.model;
+        results[b.i - 1] = parseAiPlan(r.text, c, { from: b.from, to: b.to });
+        done++; onProgress(done, blocks.length);
+        return;
+      } catch (e) {
+        lastErr = e;
+        if (e instanceof AiError && (e.quota === null || e.quota === 'zero') && !/incompleta|sesiones válidas/.test(e.message)) throw e;
+        if (signal?.aborted) throw e;
+      }
+    }
+    throw lastErr;
+  };
+  // hasta 3 bloques a la vez
+  const queue = [...blocks];
+  const workers = Array.from({ length: Math.min(3, blocks.length) }, async () => {
+    while (queue.length) await runOne(queue.shift()!);
+  });
+  await Promise.all(workers);
+  const sessions = results.flat().sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  return { sessions, model };
 }
 
 // Links para abrir cada app de IA con el mensaje ya escrito (cuando se puede)

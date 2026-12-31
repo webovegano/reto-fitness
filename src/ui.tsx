@@ -193,6 +193,20 @@ export function Field({ label, hint, onFocus, ...props }: TextInputProps & { lab
   );
 }
 
+// Campo de texto suelto que también se acomoda arriba del teclado
+export function KTextInput({ onFocus, ...props }: TextInputProps) {
+  const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const scrollToInput = useScrollToInput();
+  return (
+    <TextInput
+      ref={ref}
+      placeholderTextColor={C.dim}
+      {...props}
+      onFocus={(e) => { scrollToInput(ref.current as never); onFocus?.(e); }}
+    />
+  );
+}
+
 export function Chips<T extends string>({
   options, value, onChange,
 }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
