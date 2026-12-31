@@ -135,11 +135,12 @@ export interface Dashboard {
     top_effort: { id: number; value: number; sport: Sport; at: string } | null;
     most_steps: { value: number; at: string } | null;
   };
-  recent: { id: number; sport: Sport; started_at: string; duration_min: number; distance_km: number;
+  recent: { id: number; sport: Sport; started_at: string; duration_min: number; distance_km: number; thumb?: number[][] | null;
             calories: number; trimp: number; hr_avg: number | null }[];
 }
 
 export interface ActivityDetail {
+  route?: [number, number, number | null, number | null][] | null;
   id: number;
   name: string;
   is_me: boolean;
@@ -191,6 +192,7 @@ export interface Activity {
   trimp_estimated: boolean;
   hr_avg: number | null;
   hr_count: number;
+  thumb?: number[][] | null;
 }
 
 export interface IngestActivity {
