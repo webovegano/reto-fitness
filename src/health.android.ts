@@ -82,6 +82,9 @@ const SPORT_BY_TYPE: [Sport, number[]][] = [
   ['hiit', [E.HIGH_INTENSITY_INTERVAL_TRAINING, E.BOOT_CAMP, E.EXERCISE_CLASS, E.DANCING]],
   ['row', [E.ROWING, E.ROWING_MACHINE]],
   ['elliptical', [E.ELLIPTICAL, E.STAIR_CLIMBING, E.STAIR_CLIMBING_MACHINE]],
+  ['soccer', [E.SOCCER]],
+  ['tennis', [E.TENNIS]],
+  ['fronton', [E.RACQUETBALL, E.SQUASH]],
 ];
 
 function sportOf(exerciseType: number): Sport {

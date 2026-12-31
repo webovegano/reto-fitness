@@ -6,7 +6,8 @@ export const RPC_INGEST_URL = `${SUPABASE_URL}/rest/v1/rpc/ingest`;
 export const isConfigured = () => /^https?:\/\//.test(SUPABASE_URL) && SUPABASE_ANON_KEY.length > 20;
 
 export type Metric = 'calories' | 'run_km' | 'bike_km' | 'effort' | 'walk_km' | 'active_min' | 'steps';
-export type Sport = 'run' | 'bike' | 'walk' | 'hike' | 'swim' | 'strength' | 'yoga' | 'hiit' | 'row' | 'elliptical' | 'other';
+export type Sport = 'run' | 'bike' | 'walk' | 'hike' | 'swim' | 'strength' | 'yoga' | 'hiit' | 'row' | 'elliptical'
+  | 'soccer' | 'tennis' | 'padel' | 'pickleball' | 'fronton' | 'other';
 export type GoalMetric = 'workouts' | 'active_min' | 'run_km' | 'bike_km' | 'walk_km' | 'calories' | 'effort' | 'steps';
 export type Sex = 'm' | 'f';
 export type Device = 'android' | 'iphone' | 'other' | 'android_garmin' | 'iphone_garmin' | 'iphone_applewatch';

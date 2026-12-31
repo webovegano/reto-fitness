@@ -79,6 +79,11 @@ export const SPORTS: Record<Sport, { icon: string; label: string }> = {
   hiit: { icon: '🔥', label: 'HIIT / Cardio' },
   row: { icon: '🚣', label: 'Remo' },
   elliptical: { icon: '🌀', label: 'Elíptica' },
+  soccer: { icon: '⚽', label: 'Fútbol' },
+  tennis: { icon: '🎾', label: 'Tenis' },
+  padel: { icon: '🥎', label: 'Pádel' },
+  pickleball: { icon: '🏓', label: 'Pickleball' },
+  fronton: { icon: '🧱', label: 'Frontón' },
   other: { icon: '⚡', label: 'Otro' },
 };
 export const sportIcon = (s: string) => SPORTS[s as Sport]?.icon ?? '⚡';
