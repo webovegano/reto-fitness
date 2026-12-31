@@ -2,14 +2,14 @@
   "expo": {
     "name": "Reto Fitness",
     "slug": "reto-fitness",
-    "version": "1.6.7",
+    "version": "1.6.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0E1116",
     "android": {
       "package": "com.webo.retofitness",
-      "versionCode": 27,
+      "versionCode": 28,
       "adaptiveIcon": {
         "backgroundColor": "#0E1116",
         "foregroundImage": "./assets/android-icon-foreground.png",
