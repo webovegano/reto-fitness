@@ -350,7 +350,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
           <Chips value={startOpt} onChange={setStartOpt} options={[{ value: 'this', label: 'Esta semana' }, { value: 'next', label: 'Próximo lunes' }, { value: 'pick', label: '📅 Otra fecha' }]} />
           {startOpt === 'pick' ? <DatePicker value={pick} onChange={setPick} min={ymd(new Date())} /> : null}
 
-          <Field label="Notas (opcional, las lee la IA)" value={notes} onChangeText={setNotes} multiline maxLength={400}
+          <Field label="Notas (opcional, las lee la IA)" value={notes} onChangeText={setNotes} multiline maxLength={1000}
             placeholder="Ej.: juego fútbol los martes, me duele la rodilla, solo tengo 45 min entre semana…" style={[s.input, { minHeight: 70, textAlignVertical: 'top' }]} />
 
           <Label>¿Cómo lo armamos?</Label>
