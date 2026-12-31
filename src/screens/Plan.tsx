@@ -7,7 +7,7 @@ import { addDays, parseYmd, range, ymd } from '../dates';
 import { success, tap } from '../haptics';
 import type { Nav } from '../nav';
 import { confirm, copyText, pasteText } from '../platform';
-import { generateAiPlan, planBlocks, GEMINI_FREE, buildPrompt, listModels, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
+import { generateAiPlan, planBlocks, geminiFree, rankGemini, buildPrompt, listModels, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
 import { GOALS, KIND_ICON, LEVELS, detectGoal, generatePlan, weekStart, weeksUntil, type Goal, type Kind, type Level, type PlanConfig, type Session } from '../plan';
 import { KTextInput, Button, C, Card, Chips, ErrorText, Field, FONT, fmtNum, Header, Label, Loading, s, Screen, sportIcon, sportLabel, SPORTS, Text } from '../ui';
 import { sessionStatus } from './Calendar';
@@ -214,7 +214,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
       if (model !== ai.model) {
         const next = { ...ai, model };
         setAi(next); saveAi(next);
-        setInfo(`«${ai.model}» no respondió bien (sin cupo o muy lento), así que lo hice con «${model}» y lo dejé como tu modelo.`);
+        setInfo(`«${ai.model}» no funcionó (ya no existe, sin cupo o muy lento), así que lo hice con «${model}» y lo dejé como tu modelo.`);
       }
       setSource('key');
       setPreview(sessions);
@@ -410,8 +410,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
                     setModelsMsg('Cargando…'); setModels(null);
                     try {
                       const raw = await listModels(aiEdit.provider, aiEdit.key);
-                      const free = (id: string) => aiEdit.provider === 'gemini' && GEMINI_FREE.includes(id);
-                      const l = [...raw.filter((m) => free(m.id)), ...raw.filter((m) => !free(m.id))];
+                      const l = aiEdit.provider === 'gemini' ? rankGemini(raw.map((m) => m.id)).map((id) => raw.find((m) => m.id === id)!) : raw;
                       setModels(l); setModelsMsg(l.length ? null : 'Tu llave no tiene modelos de texto disponibles.');
                       if (l.length && !l.some((m) => m.id === aiEdit.model)) setAiEdit({ ...aiEdit, model: l.find((m) => m.id === PROVIDERS[aiEdit.provider].model)?.id ?? l[0].id });
                     } catch (e) { setModelsMsg((e as Error).message); }
@@ -424,7 +423,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
                       return (
                         <Pressable key={m.id} onPress={() => { tap(); setAiEdit({ ...aiEdit, model: m.id }); }}>
                           <View style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: on ? C.accent : C.line, backgroundColor: on ? C.accent : C.card }}>
-                            <Text style={{ color: on ? C.accentText : C.text, fontFamily: FONT[600], fontSize: 13 }}>{m.label}{aiEdit.provider === 'gemini' && GEMINI_FREE.includes(m.id) ? ' · gratis' : ''}</Text>
+                            <Text style={{ color: on ? C.accentText : C.text, fontFamily: FONT[600], fontSize: 13 }}>{m.label}{aiEdit.provider === 'gemini' && geminiFree(m.id) ? ' · gratis' : ''}</Text>
                           </View>
                         </Pressable>
                       );
