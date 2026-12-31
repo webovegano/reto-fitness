@@ -6,6 +6,8 @@ import { addDays, daysBetween, parseYmd, range, ymd } from '../dates';
 import { Button, Card, Chips, ErrorText, Field, Header, Label, METRICS, Screen, s, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
 import { DatePicker } from '../DatePicker';
+import { codeFrom } from '../invite';
+import { pasteText } from '../platform';
 
 type StartOpt = 'today' | 'tomorrow' | 'monday' | 'pick';
 type DurOpt = '7' | '14' | '30' | 'custom' | 'pick';
@@ -147,8 +149,8 @@ export function CreateChallenge({ profile, nav }: { profile: Profile; nav: Nav }
   );
 }
 
-export function JoinChallenge({ profile, nav }: { profile: Profile; nav: Nav }) {
-  const [code, setCode] = useState('');
+export function JoinChallenge({ profile, nav, initialCode }: { profile: Profile; nav: Nav; initialCode?: string }) {
+  const [code, setCode] = useState(initialCode ?? '');
   const [found, setFound] = useState<Challenge | null>(null);
   const [goal, setGoal] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -196,6 +198,17 @@ export function JoinChallenge({ profile, nav }: { profile: Profile; nav: Nav }) 
                 placeholder="ABC123"
                 style={[s.input, { fontSize: 26, letterSpacing: 6, textAlign: 'center', fontFamily: FONT[800] }]}
               />
+              {code.length !== 6 ? (
+                <Button
+                  title="📋 Pegar código"
+                  kind="ghost"
+                  onPress={async () => {
+                    const c = codeFrom(await pasteText());
+                    if (c) { setCode(c); setError(null); } else setError('No encontré un código en lo que copiaste. Escríbelo aquí.');
+                  }}
+                  style={{ marginBottom: 10 }}
+                />
+              ) : null}
               <ErrorText>{error}</ErrorText>
               <Button title="Unirme" onPress={next} loading={busy} disabled={code.length !== 6} />
             </>

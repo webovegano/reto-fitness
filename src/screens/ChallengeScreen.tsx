@@ -10,6 +10,7 @@ import { Avatar } from '../art';
 import { Button, C, Card, ErrorText, Field, Header, Loading, METRICS, PLAYER_COLORS, Screen, fmtValue, s, sportIcon, Text, FONT, GradientCard, ProgressBar } from '../ui';
 import type { Nav } from '../nav';
 import { DatePicker } from '../DatePicker';
+import { inviteLink } from '../invite';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 
@@ -79,7 +80,7 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
     }
   } else if (me && rows.length <= 1 && st.kind !== 'done') hero = 'Invita a alguien para competir 👇';
 
-  const shareMsg = `¡Únete a mi reto "${c.name}" en Reto Fitness! ${m.icon} ${m.short}, ${range(c.starts_on, c.ends_on)}.\nCódigo: ${c.code}`;
+  const shareMsg = `¡Únete a mi reto "${c.name}" en Reto Fitness! ${m.icon} ${m.short}, ${range(c.starts_on, c.ends_on)}.\n👉 ${inviteLink(c.code)}\nCódigo: ${c.code}`;
 
   const summaryText = () =>
     [
