@@ -3,6 +3,9 @@
 // La llama la base de datos (pg_cron cada 15 min y al conectar una llave) con el encabezado x-push-secret.
 // Secretos: PUSH_SECRET (el mismo de la función "push"). Desplegar con "Verify JWT" APAGADO.
 
+import { Decoder, Stream } from 'npm:@garmin/fitsdk@21.171.0';
+import { unzipSync } from 'npm:fflate@0.8.2';
+
 const PUSH_SECRET = Deno.env.get('PUSH_SECRET') ?? '';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const publishable = (() => {
@@ -141,6 +144,73 @@ async function wellness(token: string, days: number): Promise<{ daily: Day[]; rh
   return { daily: [...map.values()], rhr };
 }
 
+// ---------- Ruta GPS y pulso segundo a segundo, desde el archivo .fit original del entreno ----------
+type Pt = [number, number, number | null, number | null]; // lat, lng, pulso, velocidad m/s
+const SEMI = 180 / 2 ** 31;
+
+// Douglas-Peucker en metros aproximados, hasta quedar con ≤ max puntos
+function simplify(pts: Pt[], max: number): Pt[] {
+  if (pts.length <= max) return pts;
+  const k = Math.cos((pts[0][0] * Math.PI) / 180);
+  const xy = pts.map((p) => [p[1] * 111320 * k, p[0] * 110540]);
+  const run = (tol: number) => {
+    const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+    const stack: [number, number][] = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop()!;
+      const [ax, ay] = xy[a], [bx, by] = xy[b];
+      const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1;
+      let md = 0, mi = -1;
+      for (let i = a + 1; i < b; i++) {
+        const d = Math.abs(dy * xy[i][0] - dx * xy[i][1] + bx * ay - by * ax) / L;
+        if (d > md) { md = d; mi = i; }
+      }
+      if (mi > 0 && md > tol) { keep[mi] = 1; stack.push([a, mi], [mi, b]); }
+    }
+    return pts.filter((_, i) => keep[i]);
+  };
+  let lo = 0.5, hi = 200, best = run(hi);
+  for (let it = 0; it < 14; it++) {
+    const mid = (lo + hi) / 2, r = run(mid);
+    if (r.length > max) lo = mid; else { best = r; hi = mid; }
+  }
+  return best;
+}
+
+// deno-lint-ignore no-explicit-any
+async function fitTrack(activityId: number, token: string): Promise<{ route: Pt[]; thumb: number[][]; hr: number[]; start: string } | null> {
+  const r = await fetch(`${GARMIN}/download-service/files/activity/${activityId}`, { headers: { Accept: '*/*', Authorization: `Bearer ${token}` } });
+  if (r.status === 401 || r.status === 403) throw new KeyError('Garmin rechazó el acceso. Vuelve a pegar tu llave.');
+  if (!r.ok) return null;
+  const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+  const fit = Object.entries(files).find(([n]) => n.toLowerCase().endsWith('.fit'))?.[1];
+  if (!fit) return null;
+  const { messages } = new Decoder(Stream.fromByteArray(fit)).read();
+  // deno-lint-ignore no-explicit-any
+  const recs: any[] = messages.recordMesgs ?? [];
+  if (!recs.length) return null;
+  const pts: Pt[] = [];
+  const hr: number[] = [];
+  let lastHr = -1e9;
+  for (const m of recs) {
+    const t = m.timestamp instanceof Date ? m.timestamp.getTime() : NaN;
+    // Pulso cada ~10 s para el cálculo del esfuerzo
+    if (typeof m.heartRate === 'number' && m.heartRate > 30 && t - lastHr >= 10000) { hr.push(m.heartRate); lastHr = t; }
+    if (typeof m.positionLat === 'number' && typeof m.positionLong === 'number') {
+      const lat = m.positionLat * SEMI, lng = m.positionLong * SEMI;
+      if (Math.abs(lat) > 0.0001 && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        const sp = typeof m.enhancedSpeed === 'number' ? m.enhancedSpeed : typeof m.speed === 'number' ? m.speed : null;
+        pts.push([lat, lng, typeof m.heartRate === 'number' ? m.heartRate : null, sp]);
+      }
+    }
+  }
+  const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
+  const route = pts.length >= 2 ? simplify(pts, 500).map((p) => [r5(p[0]), r5(p[1]), p[2], p[3] == null ? null : Math.round(p[3] * 100) / 100] as Pt) : [];
+  const thumb = route.length >= 2 ? simplify(route, 40).map((p) => [r5(p[0]), r5(p[1])]) : [];
+  const first = recs.find((m) => m.timestamp instanceof Date)?.timestamp as Date | undefined;
+  return { route, thumb, hr: hr.slice(0, 1500), start: first ? first.toISOString() : '' };
+}
+
 async function syncOne(d: Due) {
   let bearer: { token: string; exp: string | null; fresh: boolean } | null = null;
   try {
@@ -149,6 +219,7 @@ async function syncOne(d: Due) {
     const from = new Date(Date.now() - days * 86400000), to = new Date(Date.now() + 86400000);
     const list = await garminGet(`/activitylist-service/activities/search/activities?start=0&limit=50&startDate=${ymd(from)}&endDate=${ymd(to)}`, bearer.token);
     const acts = [];
+    const withId: { id: number; gps: boolean; act: ReturnType<typeof toActivity> & object }[] = [];
     for (const a of Array.isArray(list) ? list : []) {
       let detail = null;
       // Si el resumen no trae pulso o calorías, se piden los detalles de ese entreno
@@ -157,11 +228,34 @@ async function syncOne(d: Due) {
       }
       const x = toActivity(a, detail);
       if (x) acts.push(x);
+      if (x && a?.activityId) withId.push({ id: a.activityId, gps: a.startLatitude != null, act: x });
     }
+    // Ruta y pulso del .fit: solo entrenos que aún no tienen ruta guardada (máx. 6 por vuelta)
+    const routes: { start: string; route: Pt[]; thumb: number[][] }[] = [];
+    try {
+      const have = new Set(((await rpc<string[]>('rf_routes_have', { p_secret: PUSH_SECRET, p_player_id: d.player_id, p_since: from.toISOString() })) ?? [])
+        .map((t) => Math.round(Date.parse(t) / 60000)));
+      let n = 0;
+      for (const w of withId) {
+        if (n >= 6 || have.has(Math.round(Date.parse(w.act.start) / 60000))) continue;
+        n++;
+        try {
+          const f = await fitTrack(w.id, bearer.token);
+          if (f?.hr.length && f.hr.length >= 5) (w.act as Record<string, unknown>).hr = f.hr;
+          if (f && f.route.length >= 2) routes.push({ start: w.act.start, route: f.route, thumb: f.thumb });
+          else if (w.gps === false && f) routes.push({ start: w.act.start, route: [], thumb: [] }); // sin GPS: no volver a bajar
+        } catch (e) { if (e instanceof KeyError) throw e; }
+        await sleep(300);
+      }
+    } catch (e) { if (e instanceof KeyError) throw e; }
     let well: { daily: Day[]; rhr: number | null } = { daily: [], rhr: null };
     try { well = await wellness(bearer.token, d.first_done ? 3 : 30); } catch (e) { if (e instanceof KeyError) throw e; }
     if (acts.length || well.daily.length) {
       await rpc('ingest', { p_token: d.player_token, p_activities: acts, p_resting_hr: well.rhr, p_daily: well.daily.length ? well.daily : null });
+    }
+    for (const r of routes) {
+      if (r.route.length < 2) continue;
+      await rpc('rf_route_save', { p_secret: PUSH_SECRET, p_player_id: d.player_id, p_started_at: r.start, p_points: r.route, p_thumb: r.thumb }).catch(() => {});
     }
     await rpc('rf_garmin_save', { p_secret: PUSH_SECRET, p_player_id: d.player_id, p_bearer: bearer.fresh ? bearer.token : null, p_bearer_exp: bearer.fresh ? bearer.exp : null, p_error: null, p_count: acts.length });
     return { ok: true, n: acts.length };
@@ -172,89 +266,13 @@ async function syncOne(d: Due) {
   }
 }
 
-// Diagnóstico: qué servicios de bienestar responde la API personal (solo con el secreto)
-async function probe(d: Due) {
-  const b = await bearerFor(d);
-  const out: { path: string; status: number; body: string }[] = [];
-  const hit = async (path: string) => {
-    try {
-      const r = await fetch(GARMIN + path, { headers: { Accept: 'application/json', Authorization: `Bearer ${b.token}` } });
-      const t = await r.text();
-      out.push({ path, status: r.status, body: t.slice(0, 700) });
-      return r.ok ? (() => { try { return JSON.parse(t); } catch { return null; } })() : null;
-    } catch (e) { out.push({ path, status: -1, body: String(e).slice(0, 200) }); return null; }
-  };
-  const today = ymd(new Date()), y = ymd(new Date(Date.now() - 86400000)), w = ymd(new Date(Date.now() - 7 * 86400000));
-  const prof = await hit('/userprofile-service/socialProfile');
-  const dn = prof?.displayName ?? prof?.userName ?? '';
-  for (const path of [
-    `/usersummary-service/usersummary/daily/${dn}?calendarDate=${y}`,
-    `/usersummary-service/usersummary/daily?calendarDate=${y}`,
-    `/usersummary-service/stats/steps/daily/${w}/${today}`,
-    `/wellness-service/wellness/dailySleepData/${dn}?date=${y}&nonSleepBufferMinutes=60`,
-    `/sleep-service/sleep/dailySleepData?date=${y}`,
-    `/hrv-service/hrv/${y}`,
-    `/hrv-service/hrv/daily/${w}/${today}`,
-    `/metrics-service/metrics/maxmet/daily/${w}/${today}`,
-    `/metrics-service/metrics/maxmet/latest/${today}`,
-    `/weight-service/weight/dateRange?startDate=${w}&endDate=${today}`,
-    `/weight-service/weight/range/${w}/${today}?includeAll=true`,
-    `/userstats-service/wellness/daily/${dn}?fromDate=${w}&untilDate=${today}&metricId=60`,
-    `/wellness-service/wellness/dailyHeartRate/${dn}?date=${y}`,
-    `/usersummary-service/stats/stress/daily/${w}/${today}`,
-    `/wellness-service/wellness/bodyBattery/reports/daily?startDate=${w}&endDate=${today}`,
-    `/metrics-service/metrics/trainingreadiness/${y}`,
-    `/metrics-service/metrics/trainingstatus/aggregated/${y}`,
-  ]) { await hit(path); await sleep(250); }
-  return out;
-}
-
-// Diagnóstico de rutas GPS
-async function probeRoute(d: Due) {
-  const b = await bearerFor(d);
-  const from = ymd(new Date(Date.now() - 30 * 86400000)), to = ymd(new Date(Date.now() + 86400000));
-  const lr = await fetch(GARMIN + `/activitylist-service/activities/search/activities?start=0&limit=3&startDate=${from}&endDate=${to}`, { headers: { Accept: 'application/json', Authorization: `Bearer ${b.token}` } });
-  const list = await lr.json();
-  const a = (Array.isArray(list) ? list : []).find((x: { startLatitude?: number }) => x.startLatitude != null);
-  if (!a) return [{ path: 'none', status: 0, ct: '', len: 0, head: '' }];
-  const id = a.activityId;
-  const out = [];
-  for (const path of [
-    `/activity-service/activity/${id}`,
-    `/activity-service/activity/${id}/details`,
-    `/activity-service/activity/${id}/splits`,
-    `/activity-service/activity/${id}/polyline`,
-    `/activity-service/activity/${id}/polyline/full-resolution`,
-    `/activity-service/activity/${id}/geo`,
-    `/download-service/export/gpx/activity/${id}`,
-    `/download-service/export/tcx/activity/${id}`,
-    `/download-service/files/activity/${id}`,
-    `/activity-service/activity/${id}/hrTimeInZones`,
-  ]) {
-    try {
-      const r = await fetch(GARMIN + path, { headers: { Accept: '*/*', Authorization: `Bearer ${b.token}` } });
-      const buf = new Uint8Array(await r.arrayBuffer());
-      const head = new TextDecoder().decode(buf.slice(0, 160)).replace(/[^\x20-\x7e]/g, '.');
-      out.push({ path: path.replace(String(id), 'ID'), status: r.status, ct: r.headers.get('content-type') ?? '', len: buf.length, head });
-    } catch (e) { out.push({ path, status: -1, ct: '', len: 0, head: String(e).slice(0, 100) }); }
-    await sleep(250);
-  }
-  return out;
-}
-
 Deno.serve(async (req) => {
   if (!PUSH_SECRET || req.headers.get('x-push-secret') !== PUSH_SECRET) {
     return new Response('no autorizado', { status: 401 });
   }
-  let body: { player_token?: string; probe?: boolean; probe_route?: boolean } = {};
+  let body: { player_token?: string } = {};
   try { body = await req.json(); } catch { /* vacío */ }
   const due = await rpc<Due[]>('rf_garmin_due', { p_secret: PUSH_SECRET, p_player_token: body.player_token ?? null });
-  if (body.probe_route && body.player_token && due?.[0]) {
-    return new Response(JSON.stringify(await probeRoute(due[0])), { headers: { 'Content-Type': 'application/json' } });
-  }
-  if (body.probe && body.player_token && due?.[0]) {
-    return new Response(JSON.stringify(await probe(due[0])), { headers: { 'Content-Type': 'application/json' } });
-  }
   const out = [];
   for (const d of due ?? []) {
     out.push(await syncOne(d));
