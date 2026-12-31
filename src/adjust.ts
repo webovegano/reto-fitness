@@ -103,3 +103,10 @@ export function rulesAdjust(plan: Plan, today = ymd(new Date())): { from: string
   const summary = why.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('. ') + '.';
   return { from, to, sessions: out, summary, changed };
 }
+
+// ¿Cómo va una sesión del plan? (hecha si ese día hubo ≥ 60% del esfuerzo planeado)
+export function sessionStatus(target: number, done: number, day: string, today: string) {
+  if (done >= Math.max(10, target * 0.6)) return 'done';
+  if (done > 0) return 'partial';
+  return day < today ? 'missed' : 'pending';
+}

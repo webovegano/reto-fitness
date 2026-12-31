@@ -11,6 +11,8 @@ export const storage = {
   setGarminDirect: (on: boolean) => AsyncStorage.setItem('reto.garminDirect', on ? '1' : '0'),
   getWatch: () => AsyncStorage.getItem('reto.watch'),
   setWatch: (w: string) => AsyncStorage.setItem('reto.watch', w),
+  getPhone: () => AsyncStorage.getItem('reto.phone'),
+  setPhone: (p: string) => AsyncStorage.setItem('reto.phone', p),
   getGuideDone: async () => (await AsyncStorage.getItem('reto.guideDone')) === '1',
   setGuideDone: () => AsyncStorage.setItem('reto.guideDone', '1'),
   setToken: (t: string) => AsyncStorage.setItem(TOKEN, t),

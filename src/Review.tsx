@@ -146,7 +146,7 @@ export function PlanReviewCard({ profile, plan, setPlan }: { profile: Profile; p
   return (
     <Card>
       <Text style={s.h2}>🔄 Se ajusta cada 2 semanas</Text>
-      <Text style={s.hint}>Cada 2 semanas la app revisa lo que hiciste y tus señales de Garmin (HRV, pulso, Body Battery, sueño) Si vas bien, tu plan se queda igual; si te alejaste o hay cansancio, acomoda las 2 semanas que siguen. Lo que tú edites se respeta.</Text>
+      <Text style={s.hint}>Cada 2 semanas la app revisa lo que hiciste y las señales de tu reloj (HRV, pulso en reposo, sueño…) Si vas bien, tu plan se queda igual; si te alejaste o hay cansancio, acomoda las 2 semanas que siguen. Lo que tú edites se respeta.</Text>
       {!ended ? (
         <Text style={[s.body, { marginTop: 8 }]}>Próxima actualización: <Text style={{ fontFamily: FONT[800], color: C.accent }}>{plan.next_review ? (plan.next_review <= today ? 'hoy' : shortDate(plan.next_review)) : '—'}</Text></Text>
       ) : null}
