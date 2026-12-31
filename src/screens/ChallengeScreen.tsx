@@ -341,9 +341,9 @@ export function ChallengeScreen({ code, profile, nav }: { code: string; profile:
                 ))}
               </View>
               {dates.step === 'from' ? (
-                <DatePicker value={dates.from} onChange={(d) => setDates({ from: d, to: dates.to < d ? d : dates.to, step: 'to' })} />
+                <DatePicker inline value={dates.from} onChange={(d) => setDates({ from: d, to: dates.to < d ? d : dates.to, step: 'to' })} />
               ) : (
-                <DatePicker value={dates.to} onChange={(d) => setDates({ ...dates, to: d })} min={dates.from} rangeFrom={dates.from} />
+                <DatePicker inline value={dates.to} onChange={(d) => setDates({ ...dates, to: d })} min={dates.from} rangeFrom={dates.from} />
               )}
               <Text style={[s.body, { marginBottom: 12 }]}>📅 {range(dates.from, dates.to)} ({daysBetween(dates.from, dates.to) + 1} días)</Text>
               <Text style={[s.hint, { marginBottom: 12 }]}>Todos los del reto ven el cambio y la tabla se recalcula con los entrenos de esas fechas.</Text>
