@@ -6,13 +6,27 @@ import { C, FONT, Text } from './ui';
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DOW = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+const DOW_LONG = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const MON_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+export const longDate = (d: string) => { const x = parseYmd(d); return `${DOW_LONG[x.getDay()]} ${x.getDate()} ${MON_SHORT[x.getMonth()]} ${x.getFullYear()}`; };
 
-// Calendario de un mes para escoger un día (funciona igual en Android y en iPhone)
-export function DatePicker({ value, onChange, min, max, rangeFrom }: {
-  value: string; onChange: (d: string) => void; min?: string; max?: string; rangeFrom?: string;
+// Fecha escogida en una fila; al tocarla se abre el calendario y al escoger un día se cierra solo
+export function DatePicker({ value, onChange, min, max, rangeFrom, inline }: {
+  value: string; onChange: (d: string) => void; min?: string; max?: string; rangeFrom?: string; inline?: boolean;
 }) {
+  const [openState, setOpen] = useState(false);
+  const open = inline || openState;
   const v = parseYmd(value);
   const [month, setMonth] = useState(new Date(v.getFullYear(), v.getMonth(), 1));
+  const toggle = () => { tap(); if (!open) setMonth(new Date(v.getFullYear(), v.getMonth(), 1)); setOpen(!open); };
+  const row = (
+    <Pressable onPress={toggle} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.card2, borderRadius: 14, borderWidth: 1, borderColor: open ? C.accent : C.line, paddingVertical: 12, paddingHorizontal: 14, marginBottom: open ? 6 : 12 }}>
+      <Text style={{ fontSize: 18, marginRight: 10 }}>📅</Text>
+      <Text style={{ flex: 1, color: C.text, fontFamily: FONT[700], fontSize: 16 }}>{longDate(value)}</Text>
+      <Text style={{ color: C.accent, fontFamily: FONT[700] }}>{open ? 'Cerrar' : 'Cambiar'}</Text>
+    </Pressable>
+  );
+  if (!open) return row;
   const first = (month.getDay() + 6) % 7; // lunes = 0
   const daysIn = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const cells: (number | null)[] = [...Array(first).fill(null), ...Array.from({ length: daysIn }, (_, i) => i + 1)];
@@ -21,6 +35,8 @@ export function DatePicker({ value, onChange, min, max, rangeFrom }: {
   const today = ymd(new Date());
 
   return (
+    <>
+    {inline ? null : row}
     <View style={{ backgroundColor: C.card2, borderRadius: 14, borderWidth: 1, borderColor: C.line, padding: 10, marginBottom: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
         <Pressable onPress={() => go(-1)} hitSlop={10} style={{ padding: 6 }}><Text style={{ color: C.text, fontSize: 20 }}>‹</Text></Pressable>
@@ -41,7 +57,7 @@ export function DatePicker({ value, onChange, min, max, rangeFrom }: {
             const sel = key === value;
             const inRange = rangeFrom && key >= rangeFrom && key < value;
             return (
-              <Pressable key={i} disabled={!!off} onPress={() => { tap(); onChange(key); }} style={{ flex: 1, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+              <Pressable key={i} disabled={!!off} onPress={() => { tap(); onChange(key); setOpen(false); }} style={{ flex: 1, height: 40, alignItems: 'center', justifyContent: 'center' }}>
                 <View style={{
                   width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center',
                   backgroundColor: sel ? C.accent : inRange ? 'rgba(198,244,50,0.15)' : 'transparent',
@@ -55,5 +71,6 @@ export function DatePicker({ value, onChange, min, max, rangeFrom }: {
         </View>
       ))}
     </View>
+    </>
   );
 }
