@@ -6,8 +6,8 @@ import { addDays, parseYmd, range, ymd } from '../dates';
 import { success, tap } from '../haptics';
 import type { Nav } from '../nav';
 import { confirm, copyText, pasteText } from '../platform';
-import { askAi, buildPrompt, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
-import { GOALS, KIND_ICON, LEVELS, generatePlan, weekStart, type Goal, type Kind, type Level, type PlanConfig, type Session } from '../plan';
+import { askAi, buildPrompt, listModels, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
+import { GOALS, KIND_ICON, LEVELS, detectGoal, generatePlan, weekStart, weeksUntil, type Goal, type Kind, type Level, type PlanConfig, type Session } from '../plan';
 import { Button, C, Card, Chips, ErrorText, Field, FONT, fmtNum, Header, Label, Loading, s, Screen, sportIcon, sportLabel, SPORTS, Text } from '../ui';
 import { sessionStatus } from './Calendar';
 
@@ -73,7 +73,8 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
       <Header title="Mi plan" onBack={nav.back} />
       <ScrollView contentContainerStyle={s.content}>
         <Card style={{ borderColor: C.accent }}>
-          <Text style={s.h2}>{goal?.icon} {goal?.label ?? plan.goal}</Text>
+          <Text style={s.h2}>{goal?.icon} {plan.goal === 'custom' ? String(plan.config.goalText ?? 'Mi meta') : goal?.label ?? plan.goal}</Text>
+          {plan.config.eventDate ? <Text style={[s.body, { color: C.accent, fontFamily: FONT[700] }]}>🏁 Evento: {range(String(plan.config.eventDate), String(plan.config.eventDate)).split(' – ')[0]}</Text> : null}
           <Text style={s.dim}>{range(plan.starts_on, plan.ends_on)} · {weeks.length} semanas · {plan.sessions.length} sesiones</Text>
           {due.length ? <Text style={[s.body, { marginTop: 8 }]}>Cumplidas: <Text style={{ fontFamily: FONT[800], color: C.accent }}>{done} de {due.length}</Text> ({Math.round((done / due.length) * 100)}%)</Text> : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
@@ -137,7 +138,11 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
   const [goal, setGoal] = useState<Goal>(prev?.goal ?? 'fitness');
   const [level, setLevel] = useState<Level>(prev?.level ?? 'intermediate');
   const [days, setDays] = useState<number[]>(prev?.weekdays ?? DEFAULT_DAYS.intermediate);
-  const [weeks, setWeeks] = useState(String(prev?.weeks ?? 8));
+  const [weeks, setWeeks] = useState(prev?.eventDate ? 'event' : String(prev?.weeks ?? 8));
+  const [goalText, setGoalText] = useState(prev?.goalText ?? '');
+  const [eventDate, setEventDate] = useState(prev?.eventDate && prev.eventDate > ymd(new Date()) ? prev.eventDate : ymd(addDays(new Date(), 84)));
+  const [models, setModels] = useState<{ id: string; label: string }[] | null>(null);
+  const [modelsMsg, setModelsMsg] = useState<string | null>(null);
   const [cardio, setCardio] = useState<Sport[]>(prev?.cardio ?? ['run']);
   const [startOpt, setStartOpt] = useState<'this' | 'next' | 'pick'>('this');
   const [pick, setPick] = useState(nextMonday);
@@ -167,11 +172,17 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
   }, [profile.token, prev?.level]);
 
   const start = startOpt === 'this' ? thisMonday : startOpt === 'next' ? nextMonday : pick;
-  const cfg: PlanConfig = { goal, level, weekdays: [...days].sort(), weeks: Number(weeks), start, cardio, baseline };
-  const prompt = useMemo(() => buildPrompt(cfg, profile, recent, notes), [goal, level, days, weeks, start, cardio, baseline, recent, notes, profile]);
+  const useEvent = weeks === 'event';
+  const nWeeks = useEvent ? weeksUntil(start, eventDate) : Number(weeks);
+  const cfg: PlanConfig = { goal, goalText: goal === 'custom' ? goalText : undefined, level, weekdays: [...days].sort(), weeks: nWeeks, start,
+    eventDate: useEvent ? eventDate : null, cardio, baseline };
+  const prompt = useMemo(() => buildPrompt(cfg, profile, recent, notes), [goal, goalText, level, days, weeks, eventDate, start, cardio, baseline, recent, notes, profile]);
   const check = () => {
     setError(null);
+    if (goal === 'custom' && goalText.trim().length < 3) { setError('Escribe qué quieres lograr.'); return false; }
     if (days.length < 2) { setError('Escoge al menos 2 días por semana.'); return false; }
+    if (useEvent && eventDate <= ymd(new Date())) { setError('La fecha del evento tiene que ser después de hoy.'); return false; }
+    if (nWeeks > 26) { setError('Máximo 26 semanas: escoge una fecha de inicio más cercana al evento.'); return false; }
     return true;
   };
   const build = () => {
@@ -239,7 +250,8 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
         <Header title="Tu plan" onBack={() => setPreview(null)} />
         <ScrollView contentContainerStyle={s.content}>
           <Card style={{ borderColor: C.accent }}>
-            <Text style={s.h2}>{GOALS.find((g) => g.value === goal)?.icon} {GOALS.find((g) => g.value === goal)?.label}</Text>
+            <Text style={s.h2}>{GOALS.find((g) => g.value === goal)?.icon} {goal === 'custom' ? goalText.trim() : GOALS.find((g) => g.value === goal)?.label}</Text>
+            {useEvent ? <Text style={[s.body, { color: C.accent, fontFamily: FONT[700] }]}>🏁 Evento: {range(eventDate, eventDate).split(' – ')[0]} · faltan {nWeeks} semanas</Text> : null}
             <Text style={s.dim}>{range(preview[0].day, preview[preview.length - 1].day)} · {preview.length} sesiones · {source === 'rules' ? 'hecho con reglas' : `hecho con IA${source === 'key' && ai ? ` (${PROVIDERS[ai.provider].label})` : ''}`}</Text>
             <Text style={[s.hint, { marginTop: 10 }]}>Esfuerzo por semana</Text>
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, height: 70, marginTop: 6 }}>
@@ -278,6 +290,17 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
           <Label>¿Qué quieres lograr?</Label>
           <Chips value={goal} onChange={setGoal} options={GOALS.map((g) => ({ value: g.value, label: `${g.icon} ${g.label}` }))} />
           <Text style={[s.hint, { marginTop: -6, marginBottom: 12 }]}>{GOALS.find((g) => g.value === goal)?.help}</Text>
+          {goal === 'custom' ? (
+            <>
+              <Field label="¿Qué quieres lograr?" value={goalText} onChangeText={setGoalText} maxLength={80}
+                placeholder="Ej.: Ironman 70.3 Cozumel, trail de 50 km, cruzar 5 km nadando…" />
+              {goalText.trim().length >= 3 ? (
+                <Text style={[s.hint, { marginTop: -6, marginBottom: 12 }]}>
+                  Con reglas lo armamos como «{GOALS.find((g) => g.value === detectGoal(goalText))?.label}». Con IA se usa tal cual lo escribiste.
+                </Text>
+              ) : null}
+            </>
+          ) : null}
 
           <Label>Tu nivel</Label>
           <Chips value={level} onChange={(v) => { setLevel(v); if (!prev?.weekdays) setDays(DEFAULT_DAYS[v]); }} options={LEVELS.map((l) => ({ value: l.value, label: l.label }))} />
@@ -300,7 +323,16 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
           </View>
 
           <Label>Duración</Label>
-          <Chips value={weeks} onChange={setWeeks} options={['4', '6', '8', '12', '16'].map((w) => ({ value: w, label: `${w} semanas` }))} />
+          <Chips value={weeks} onChange={setWeeks} options={[...['4', '6', '8', '12', '16'].map((w) => ({ value: w, label: `${w} semanas` })), { value: 'event', label: '📅 Fecha del evento' }]} />
+          {useEvent ? (
+            <>
+              <Text style={[s.dim, { marginBottom: 8 }]}>¿Cuándo es tu competencia?</Text>
+              <DatePicker value={eventDate} onChange={setEventDate} min={ymd(addDays(new Date(), 7))} max={ymd(addDays(new Date(), 26 * 7))} />
+              <Text style={[s.hint, { marginTop: -4, marginBottom: 14 }]}>
+                {nWeeks} semanas de preparación{nWeeks < 6 ? ' (poco tiempo: el plan será conservador)' : ''}. El plan termina con la prueba ese día.
+              </Text>
+            </>
+          ) : null}
 
           <Label>Empieza</Label>
           <Chips value={startOpt} onChange={setStartOpt} options={[{ value: 'this', label: 'Esta semana' }, { value: 'next', label: 'Próximo lunes' }, { value: 'pick', label: '📅 Otra fecha' }]} />
@@ -339,7 +371,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
             ) : (
               <View style={{ backgroundColor: C.card2, borderRadius: 14, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: C.line }}>
                 <Text style={[s.body, { fontFamily: FONT[800], marginBottom: 8 }]}>Mi IA</Text>
-                <Chips value={aiEdit.provider} onChange={(v: Provider) => setAiEdit({ provider: v, key: aiEdit.provider === v ? aiEdit.key : '', model: PROVIDERS[v].model })}
+                <Chips value={aiEdit.provider} onChange={(v: Provider) => { setModels(null); setModelsMsg(null); setAiEdit({ provider: v, key: aiEdit.provider === v ? aiEdit.key : '', model: PROVIDERS[v].model }); }}
                   options={(['gemini', 'claude', 'openai'] as Provider[]).map((p) => ({ value: p, label: `${PROVIDERS[p].icon} ${PROVIDERS[p].label}${PROVIDERS[p].free ? ' (gratis)' : ''}` }))} />
                 <Text style={[s.hint, { marginTop: -6, marginBottom: 8 }]}>{PROVIDERS[aiEdit.provider].keyHelp}</Text>
                 <Button title={`Sacar mi llave de ${PROVIDERS[aiEdit.provider].label}`} kind="ghost" onPress={() => Linking.openURL(PROVIDERS[aiEdit.provider].keyUrl)} style={{ marginBottom: 10 }} />
@@ -350,9 +382,33 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
                   <Text style={{ color: C.accent, fontFamily: FONT[700] }}>📋 Pegar llave</Text>
                 </Pressable>
                 <Text style={s.label}>Modelo</Text>
+                <Button title={models ? '↻ Volver a cargar modelos' : '🔎 Ver modelos disponibles'} kind="ghost" disabled={aiEdit.key.length < 20}
+                  onPress={async () => {
+                    setModelsMsg('Cargando…'); setModels(null);
+                    try {
+                      const l = await listModels(aiEdit.provider, aiEdit.key);
+                      setModels(l); setModelsMsg(l.length ? null : 'Tu llave no tiene modelos de texto disponibles.');
+                      if (l.length && !l.some((m) => m.id === aiEdit.model)) setAiEdit({ ...aiEdit, model: l[0].id });
+                    } catch (e) { setModelsMsg((e as Error).message); }
+                  }} style={{ marginBottom: 8 }} />
+                {modelsMsg ? <Text style={[s.hint, { marginBottom: 8 }]}>{modelsMsg}</Text> : null}
+                {models?.length ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                    {models.slice(0, 24).map((m) => {
+                      const on = m.id === aiEdit.model;
+                      return (
+                        <Pressable key={m.id} onPress={() => { tap(); setAiEdit({ ...aiEdit, model: m.id }); }}>
+                          <View style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: on ? C.accent : C.line, backgroundColor: on ? C.accent : C.card }}>
+                            <Text style={{ color: on ? C.accentText : C.text, fontFamily: FONT[600], fontSize: 13 }}>{m.label}</Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
                 <TextInput value={aiEdit.model} onChangeText={(t) => setAiEdit({ ...aiEdit, model: t.trim() })} autoCapitalize="none" autoCorrect={false}
                   placeholderTextColor={C.dim} style={[s.input, { marginBottom: 6 }]} />
-                <Text style={[s.hint, { marginBottom: 10 }]}>Déjalo así si no sabes. Si la IA dice que el modelo no existe, pon el nombre de uno actual de tu cuenta.</Text>
+                <Text style={[s.hint, { marginBottom: 10 }]}>Pega tu llave y toca «Ver modelos disponibles» para escoger de la lista de tu cuenta (o escribe el nombre).</Text>
                 <Text style={[s.hint, { marginBottom: 10 }]}>🔒 Tu llave se guarda solo en este teléfono y se usa directo con {PROVIDERS[aiEdit.provider].label}; nunca pasa por el servidor de Reto Fitness.</Text>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <Button title="Guardar llave" disabled={aiEdit.key.length < 20 || !aiEdit.model} style={{ flex: 1 }}
