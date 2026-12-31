@@ -68,6 +68,8 @@ export function weeksUntil(start: string, event: string) {
   return Math.max(1, Math.floor(days / 7) + 1);
 }
 const BASE: Record<Level, number> = { beginner: 150, intermediate: 320, advanced: 520 };
+// Tope de carga semanal (para planes largos: la progresión se estabiliza)
+const MAX_LOAD: Record<Level, number> = { beginner: 450, intermediate: 750, advanced: 1100 };
 // Esfuerzo por minuto aproximado de cada tipo de sesión (incluye calentamiento)
 export const RATE: Record<Kind, number> = { easy: 1.2, long: 1.35, tempo: 2.0, intervals: 2.3, hiit: 2.2, strength: 1.0, race: 2.4, mobility: 0.5 };
 const MIN_MAX: Record<Kind, [number, number]> = {
@@ -254,7 +256,7 @@ export function generatePlan(c: PlanConfig): Session[] {
       const { title, notes } = describe(p, sport, minutes, w, c.level, goal);
       out.push({ day, sport, kind, title, minutes, target, notes });
     }
-    if (!deload && !taper) load *= c.level === 'advanced' ? 1.06 : 1.08;
+    if (!deload && !taper) load = Math.min(load * (c.level === 'advanced' ? 1.06 : 1.08), MAX_LOAD[c.level] * (tri || goal === 'marathon' ? 1.3 : 1));
   }
   // La competencia
   if (hasRace && raceDay) {

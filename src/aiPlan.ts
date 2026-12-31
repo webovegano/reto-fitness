@@ -149,7 +149,7 @@ export function parseAiPlan(text: string, c: PlanConfig): Session[] {
     out.push({ day, sport, kind, title, minutes, target: Math.round(minutes * RATE[kind]), notes: String(r.notes ?? r.description ?? '').slice(0, 500) });
   }
   if (!out.length) throw new Error('La respuesta no trae sesiones válidas para las fechas del plan. Intenta otra vez.');
-  return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).slice(0, 200);
+  return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).slice(0, 400);
 }
 
 // Llama a la IA con la llave de la persona (directo desde el teléfono)
