@@ -8,6 +8,7 @@ import { dateTime } from '../dates';
 import { confirm, copy, notify } from '../platform';
 import { Button, C, Card, Chips, ErrorText, Header, Loading, Screen, s, sportIcon, sportLabel, Text, FONT } from '../ui';
 import type { Nav } from '../nav';
+import { RouteThumb } from '../RouteMap';
 import { ProfileForm } from './ProfileForm';
 import { AlertsCard } from './AlertsCard';
 import { GarminCard } from './Garmin';
@@ -94,9 +95,12 @@ export function ActivitiesScreen({ profile, nav }: { profile: Profile; nav: Nav 
         {list?.map((a) => (
           <Pressable key={a.id} onPress={() => nav.push({ name: 'activity', id: a.id })}>
           <Card>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={[s.body, { fontFamily: FONT[800] }]}>{sportIcon(a.sport)} {sportLabel(a.sport)}</Text>
-              <Text style={s.dim}>{dateTime(a.started_at)}</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.body, { fontFamily: FONT[800] }]}>{sportIcon(a.sport)} {sportLabel(a.sport)}</Text>
+                <Text style={s.dim}>{dateTime(a.started_at)}</Text>
+              </View>
+              <RouteThumb points={a.thumb} />
             </View>
             <Text style={[s.body, { marginTop: 6 }]}>
               {Math.round(a.duration_min)} min · {Number(a.distance_km).toFixed(2)} km · {Math.round(a.calories)} kcal

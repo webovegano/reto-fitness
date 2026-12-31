@@ -6,6 +6,7 @@ import { BADGES } from '../achievements';
 import { Badge, Confetti, EmptyState } from '../art';
 import { success } from '../haptics';
 import { storage } from '../storage';
+import { RouteThumb } from '../RouteMap';
 import { HealthPrompt } from './HealthPrompt';
 import { dateTime, shortDate } from '../dates';
 import { KeyboardScroll } from '../KeyboardScroll';
@@ -385,6 +386,7 @@ export function DashboardScreen({ profile, nav }: { profile: Profile; nav: Nav }
                   </Text>
                   <Text style={s.dim}>{dateTime(a.started_at)}</Text>
                 </View>
+                <RouteThumb points={a.thumb} size={40} />
                 <Text style={{ color: C.dim, fontSize: 20 }}>›</Text>
               </Pressable>
             ))}

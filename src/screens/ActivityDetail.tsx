@@ -6,6 +6,7 @@ import { success, tap } from '../haptics';
 import { dateTime } from '../dates';
 import { C, Card, ErrorText, Header, Loading, Screen, fmtNum, s, sportIcon, sportLabel, Text, FONT, SPORTS } from '../ui';
 import type { Nav } from '../nav';
+import { RouteMap } from '../RouteMap';
 
 // Zonas por % de tu FC máxima
 const ZONES = [
@@ -51,6 +52,7 @@ export function ActivityDetailScreen({ id, profile, nav }: { id: number; profile
   const [a, setA] = useState<ActivityDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [w, setW] = useState(0);
+  const [mapW, setMapW] = useState(0);
   const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -164,6 +166,15 @@ export function ActivityDetailScreen({ id, profile, nav }: { id: number; profile
             {a.hr_max ? stat('FC máx.', fmtNum(a.hr_max), 'lpm') : null}
           </View>
         </Card>
+
+        {a.route && a.route.length >= 2 ? (
+          <Card>
+            <Text style={s.h2}>🗺️ Ruta</Text>
+            <View onLayout={(e) => setMapW(e.nativeEvent.layout.width)}>
+              {mapW > 0 ? <RouteMap points={a.route} width={mapW} mine={a.is_me} /> : <View style={{ height: 240 }} />}
+            </View>
+          </Card>
+        ) : null}
 
         {hr.length >= 5 ? (
           <>
