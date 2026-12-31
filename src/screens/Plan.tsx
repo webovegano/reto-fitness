@@ -6,7 +6,7 @@ import { addDays, parseYmd, range, ymd } from '../dates';
 import { success, tap } from '../haptics';
 import type { Nav } from '../nav';
 import { confirm, copyText, pasteText } from '../platform';
-import { askAi, buildPrompt, listModels, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
+import { askAi, GEMINI_FREE, buildPrompt, listModels, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
 import { GOALS, KIND_ICON, LEVELS, detectGoal, generatePlan, weekStart, weeksUntil, type Goal, type Kind, type Level, type PlanConfig, type Session } from '../plan';
 import { Button, C, Card, Chips, ErrorText, Field, FONT, fmtNum, Header, Label, Loading, s, Screen, sportIcon, sportLabel, SPORTS, Text } from '../ui';
 import { sessionStatus } from './Calendar';
@@ -150,6 +150,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
   const [preview, setPreview] = useState<Session[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [notes, setNotes] = useState((prev as { notes?: string } | undefined)?.notes ?? '');
   const [method, setMethod] = useState<'rules' | 'key' | 'paste'>('rules');
   const [source, setSource] = useState<'rules' | 'key' | 'paste'>('rules');
@@ -197,10 +198,16 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
   };
   const buildWithKey = async () => {
     if (!check()) return;
+    setInfo(null);
     if (!ai) { setEditingAi(true); return setError('Primero guarda tu llave de IA.'); }
     setBusy(true);
     try {
-      const text = await askAi(ai, prompt);
+      const { text, model } = await askAi(ai, prompt);
+      if (model !== ai.model) {
+        const next = { ...ai, model };
+        setAi(next); saveAi(next);
+        setInfo(`«${ai.model}» no tenía cupo con tu llave, así que lo hice con «${model}» (gratis) y lo dejé como tu modelo.`);
+      }
       setSource('key');
       setPreview(parseAiPlan(text, cfg));
     } catch (e) {
@@ -276,6 +283,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
               );
             })}
           </Card>
+          {info ? <Text style={[s.hint, { color: C.accent, marginBottom: 8 }]}>ℹ️ {info}</Text> : null}
           <ErrorText>{error}</ErrorText>
           <Button title="Guardar plan" onPress={save} loading={busy} />
           {source !== 'rules' ? <Button title="Pedir otro a la IA" kind="ghost" onPress={() => { setPreview(null); if (source === 'key') buildWithKey(); }} style={{ marginTop: 10 }} /> : null}
@@ -390,9 +398,11 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
                   onPress={async () => {
                     setModelsMsg('Cargando…'); setModels(null);
                     try {
-                      const l = await listModels(aiEdit.provider, aiEdit.key);
+                      const raw = await listModels(aiEdit.provider, aiEdit.key);
+                      const free = (id: string) => aiEdit.provider === 'gemini' && GEMINI_FREE.includes(id);
+                      const l = [...raw.filter((m) => free(m.id)), ...raw.filter((m) => !free(m.id))];
                       setModels(l); setModelsMsg(l.length ? null : 'Tu llave no tiene modelos de texto disponibles.');
-                      if (l.length && !l.some((m) => m.id === aiEdit.model)) setAiEdit({ ...aiEdit, model: l[0].id });
+                      if (l.length && !l.some((m) => m.id === aiEdit.model)) setAiEdit({ ...aiEdit, model: l.find((m) => m.id === PROVIDERS[aiEdit.provider].model)?.id ?? l[0].id });
                     } catch (e) { setModelsMsg((e as Error).message); }
                   }} style={{ marginBottom: 8 }} />
                 {modelsMsg ? <Text style={[s.hint, { marginBottom: 8 }]}>{modelsMsg}</Text> : null}
@@ -403,7 +413,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
                       return (
                         <Pressable key={m.id} onPress={() => { tap(); setAiEdit({ ...aiEdit, model: m.id }); }}>
                           <View style={{ paddingVertical: 7, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: on ? C.accent : C.line, backgroundColor: on ? C.accent : C.card }}>
-                            <Text style={{ color: on ? C.accentText : C.text, fontFamily: FONT[600], fontSize: 13 }}>{m.label}</Text>
+                            <Text style={{ color: on ? C.accentText : C.text, fontFamily: FONT[600], fontSize: 13 }}>{m.label}{aiEdit.provider === 'gemini' && GEMINI_FREE.includes(m.id) ? ' · gratis' : ''}</Text>
                           </View>
                         </Pressable>
                       );
@@ -412,7 +422,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
                 ) : null}
                 <TextInput value={aiEdit.model} onChangeText={(t) => setAiEdit({ ...aiEdit, model: t.trim() })} autoCapitalize="none" autoCorrect={false}
                   placeholderTextColor={C.dim} style={[s.input, { marginBottom: 6 }]} />
-                <Text style={[s.hint, { marginBottom: 10 }]}>Pega tu llave y toca «Ver modelos disponibles» para escoger de la lista de tu cuenta (o escribe el nombre).</Text>
+                <Text style={[s.hint, { marginBottom: 10 }]}>Pega tu llave y toca «Ver modelos disponibles» para escoger de la lista de tu cuenta (o escribe el nombre). Con Gemini gratis usa uno marcado «gratis»; los Pro o preview suelen pedir facturación.</Text>
                 <Text style={[s.hint, { marginBottom: 10 }]}>🔒 Tu llave se guarda solo en este teléfono y se usa directo con {PROVIDERS[aiEdit.provider].label}; nunca pasa por el servidor de Reto Fitness.</Text>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <Button title="Guardar llave" disabled={aiEdit.key.length < 20 || !aiEdit.model} style={{ flex: 1 }}
