@@ -38,7 +38,7 @@ export const LEVELS: { value: Level; label: string; help: string }[] = [
 const isRun = (g: Goal) => g === 'run5k' || g === 'run10k' || g === 'half';
 const BASE: Record<Level, number> = { beginner: 150, intermediate: 320, advanced: 520 };
 // Esfuerzo por minuto aproximado de cada tipo de sesión (incluye calentamiento)
-const RATE: Record<Kind, number> = { easy: 1.2, long: 1.35, tempo: 2.0, intervals: 2.3, hiit: 2.2, strength: 1.0, race: 2.4, mobility: 0.5 };
+export const RATE: Record<Kind, number> = { easy: 1.2, long: 1.35, tempo: 2.0, intervals: 2.3, hiit: 2.2, strength: 1.0, race: 2.4, mobility: 0.5 };
 const MIN_MAX: Record<Kind, [number, number]> = {
   easy: [20, 75], long: [35, 150], tempo: [25, 70], intervals: [25, 60], hiit: [20, 45], strength: [25, 60], race: [20, 150], mobility: [15, 30],
 };
