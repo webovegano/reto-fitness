@@ -1,14 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Pressable, Switch, View } from 'react-native';
+import { KeyboardScroll } from '../KeyboardScroll';
 import { api, type Plan, type Profile, type Sport } from '../api';
 import { DatePicker } from '../DatePicker';
 import { addDays, parseYmd, range, ymd } from '../dates';
 import { success, tap } from '../haptics';
 import type { Nav } from '../nav';
 import { confirm, copyText, pasteText } from '../platform';
-import { askAi, GEMINI_FREE, buildPrompt, listModels, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
+import { generateAiPlan, planBlocks, GEMINI_FREE, buildPrompt, listModels, loadAi, parseAiPlan, pasteTargets, PROVIDERS, recentSummary, saveAi, clearAi, type AiSettings, type Provider } from '../aiPlan';
 import { GOALS, KIND_ICON, LEVELS, detectGoal, generatePlan, weekStart, weeksUntil, type Goal, type Kind, type Level, type PlanConfig, type Session } from '../plan';
-import { Button, C, Card, Chips, ErrorText, Field, FONT, fmtNum, Header, Label, Loading, s, Screen, sportIcon, sportLabel, SPORTS, Text } from '../ui';
+import { KTextInput, Button, C, Card, Chips, ErrorText, Field, FONT, fmtNum, Header, Label, Loading, s, Screen, sportIcon, sportLabel, SPORTS, Text } from '../ui';
 import { sessionStatus } from './Calendar';
 
 const DOW = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
@@ -71,7 +72,7 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
   return (
     <Screen>
       <Header title="Mi plan" onBack={nav.back} />
-      <ScrollView contentContainerStyle={s.content}>
+      <KeyboardScroll contentContainerStyle={s.content}>
         <Card style={{ borderColor: C.accent }}>
           <Text style={s.h2}>{goal?.icon} {plan.goal === 'custom' ? String(plan.config.goalText ?? 'Mi meta') : goal?.label ?? plan.goal}</Text>
           {plan.config.eventDate ? <Text style={[s.body, { color: C.accent, fontFamily: FONT[700] }]}>🏁 Evento: {range(String(plan.config.eventDate), String(plan.config.eventDate)).split(' – ')[0]}</Text> : null}
@@ -127,7 +128,7 @@ function PlanView({ profile, nav, plan, setPlan, onRedo, error }: { profile: Pro
             }} style={{ flex: 1 }} />
           </View>
         </Card>
-      </ScrollView>
+      </KeyboardScroll>
     </Screen>
   );
 }
@@ -151,6 +152,9 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const abortRef = useRef<AbortController | null>(null);
   const [notes, setNotes] = useState((prev as { notes?: string } | undefined)?.notes ?? '');
   const [method, setMethod] = useState<'rules' | 'key' | 'paste'>('rules');
   const [source, setSource] = useState<'rules' | 'key' | 'paste'>('rules');
@@ -200,22 +204,29 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
     if (!check()) return;
     setInfo(null);
     if (!ai) { setEditingAi(true); return setError('Primero guarda tu llave de IA.'); }
-    setBusy(true);
+    setBusy(true); setElapsed(0);
+    const ctl = new AbortController();
+    abortRef.current = ctl;
+    const t0 = Date.now();
+    const tick = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
     try {
-      const { text, model } = await askAi(ai, prompt);
+      const { sessions, model } = await generateAiPlan(ai, cfg, profile, recent, notes, (done, total) => setProgress({ done, total }), ctl.signal);
       if (model !== ai.model) {
         const next = { ...ai, model };
         setAi(next); saveAi(next);
-        setInfo(`«${ai.model}» no tenía cupo con tu llave, así que lo hice con «${model}» (gratis) y lo dejé como tu modelo.`);
+        setInfo(`«${ai.model}» no respondió bien (sin cupo o muy lento), así que lo hice con «${model}» y lo dejé como tu modelo.`);
       }
       setSource('key');
-      setPreview(parseAiPlan(text, cfg));
+      setPreview(sessions);
     } catch (e) {
-      setError((e as Error).message);
+      if (!ctl.signal.aborted) setError((e as Error).message + ' Prueba con un modelo «Flash» o con «IA copiar y pegar».');
     } finally {
-      setBusy(false);
+      clearInterval(tick);
+      abortRef.current = null;
+      setBusy(false); setProgress(null);
     }
   };
+  useEffect(() => () => abortRef.current?.abort(), []);
   const openAi = async (t: (typeof pasteTargets)[number]) => {
     if (!check()) return;
     tap();
@@ -258,7 +269,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
     return (
       <Screen>
         <Header title="Tu plan" onBack={() => setPreview(null)} />
-        <ScrollView contentContainerStyle={s.content}>
+        <KeyboardScroll contentContainerStyle={s.content}>
           <Card style={{ borderColor: C.accent }}>
             <Text style={s.h2}>{GOALS.find((g) => g.value === goal)?.icon} {goal === 'custom' ? goalText.trim() : GOALS.find((g) => g.value === goal)?.label}</Text>
             {useEvent ? <Text style={[s.body, { color: C.accent, fontFamily: FONT[700] }]}>🏁 Evento: {range(eventDate, eventDate).split(' – ')[0]} · faltan {nWeeks} semanas</Text> : null}
@@ -288,7 +299,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
           <Button title="Guardar plan" onPress={save} loading={busy} />
           {source !== 'rules' ? <Button title="Pedir otro a la IA" kind="ghost" onPress={() => { setPreview(null); if (source === 'key') buildWithKey(); }} style={{ marginTop: 10 }} /> : null}
           <Button title="Cambiar respuestas" kind="ghost" onPress={() => setPreview(null)} style={{ marginTop: 10 }} />
-        </ScrollView>
+        </KeyboardScroll>
       </Screen>
     );
   }
@@ -296,7 +307,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
   return (
     <Screen>
       <Header title="Crear mi plan" onBack={onCancel ?? nav.back} />
-      <ScrollView contentContainerStyle={s.content}>
+      <KeyboardScroll contentContainerStyle={s.content}>
         <Card>
           <Label>¿Qué quieres lograr?</Label>
           <Chips value={goal} onChange={setGoal} options={GOALS.map((g) => ({ value: g.value, label: `${g.icon} ${g.label}` }))} />
@@ -388,7 +399,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
                 <Text style={[s.hint, { marginTop: -6, marginBottom: 8 }]}>{PROVIDERS[aiEdit.provider].keyHelp}</Text>
                 <Button title={`Sacar mi llave de ${PROVIDERS[aiEdit.provider].label}`} kind="ghost" onPress={() => Linking.openURL(PROVIDERS[aiEdit.provider].keyUrl)} style={{ marginBottom: 10 }} />
                 <Text style={s.label}>Llave (API key)</Text>
-                <TextInput value={aiEdit.key} onChangeText={(t) => setAiEdit({ ...aiEdit, key: t.trim() })} secureTextEntry autoCapitalize="none" autoCorrect={false}
+                <KTextInput value={aiEdit.key} onChangeText={(t) => setAiEdit({ ...aiEdit, key: t.trim() })} secureTextEntry autoCapitalize="none" autoCorrect={false}
                   placeholder="Pégala aquí" placeholderTextColor={C.dim} style={[s.input, { marginBottom: 6 }]} />
                 <Pressable onPress={async () => { const t = (await pasteText()).trim(); if (t) setAiEdit({ ...aiEdit, key: t }); }} style={{ marginBottom: 10 }}>
                   <Text style={{ color: C.accent, fontFamily: FONT[700] }}>📋 Pegar llave</Text>
@@ -420,7 +431,7 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
                     })}
                   </View>
                 ) : null}
-                <TextInput value={aiEdit.model} onChangeText={(t) => setAiEdit({ ...aiEdit, model: t.trim() })} autoCapitalize="none" autoCorrect={false}
+                <KTextInput value={aiEdit.model} onChangeText={(t) => setAiEdit({ ...aiEdit, model: t.trim() })} autoCapitalize="none" autoCorrect={false}
                   placeholderTextColor={C.dim} style={[s.input, { marginBottom: 6 }]} />
                 <Text style={[s.hint, { marginBottom: 10 }]}>Pega tu llave y toca «Ver modelos disponibles» para escoger de la lista de tu cuenta (o escribe el nombre). Con Gemini gratis usa uno marcado «gratis»; los Pro o preview suelen pedir facturación.</Text>
                 <Text style={[s.hint, { marginBottom: 10 }]}>🔒 Tu llave se guarda solo en este teléfono y se usa directo con {PROVIDERS[aiEdit.provider].label}; nunca pasa por el servidor de Reto Fitness.</Text>
@@ -455,10 +466,24 @@ function PlanWizard({ profile, nav, prev, onSaved, onCancel }: { profile: Profil
           <ErrorText>{error}</ErrorText>
           {method === 'rules' ? <Button title="Generar plan" onPress={build} /> : null}
           {method === 'key' && ai && !editingAi ? <Button title={`✨ Generar con ${PROVIDERS[ai.provider].label}`} onPress={buildWithKey} loading={busy} /> : null}
-          {busy ? <Text style={[s.hint, { marginTop: 8, textAlign: 'center' }]}>La IA está armando tu plan… puede tardar hasta un minuto.</Text> : null}
+          {busy ? (
+            <View style={{ marginTop: 8, alignItems: 'center' }}>
+              <Text style={[s.hint, { textAlign: 'center' }]}>
+                {progress && progress.total > 1 ? `La IA va en el bloque ${Math.min(progress.done + 1, progress.total)} de ${progress.total} (8 semanas cada uno)` : 'La IA está armando tu plan…'} · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
+              </Text>
+              {progress && progress.total > 1 ? (
+                <View style={{ height: 6, alignSelf: 'stretch', backgroundColor: C.line, borderRadius: 3, marginTop: 8, overflow: 'hidden' }}>
+                  <View style={{ height: 6, width: `${Math.round((progress.done / progress.total) * 100)}%`, backgroundColor: C.accent }} />
+                </View>
+              ) : null}
+              <Button title="Cancelar" kind="ghost" onPress={() => { abortRef.current?.abort(); }} style={{ marginTop: 8 }} />
+            </View>
+          ) : ai && method === 'key' && !editingAi && planBlocks(cfg).length > 1 ? (
+            <Text style={[s.hint, { marginTop: 8, textAlign: 'center' }]}>Tu plan es largo: la IA lo arma en {planBlocks(cfg).length} bloques. Con un modelo Flash tarda 1–3 min.</Text>
+          ) : null}
           <Text style={[s.hint, { marginTop: 10 }]}>Es una guía general, no consejo médico. Si tienes alguna lesión o condición, consulta a un profesional antes de subir la intensidad.</Text>
         </Card>
-      </ScrollView>
+      </KeyboardScroll>
     </Screen>
   );
 }
