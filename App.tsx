@@ -35,8 +35,8 @@ import { ActivityDetailScreen } from './src/screens/ActivityDetail';
 
 type TabName = 'home' | 'calendar' | 'me' | 'profile';
 const TABS: { name: TabName; label: string; icon: React.ComponentProps<typeof Icon>['name']; iconOn: React.ComponentProps<typeof Icon>['name'] }[] = [
+  { name: 'calendar', label: 'Home', icon: 'home-outline', iconOn: 'home' },
   { name: 'home', label: 'Retos', icon: 'trophy-outline', iconOn: 'trophy' },
-  { name: 'calendar', label: 'Calendario', icon: 'calendar-outline', iconOn: 'calendar' },
   { name: 'me', label: 'Mi avance', icon: 'stats-chart-outline', iconOn: 'stats-chart' },
   { name: 'profile', label: 'Perfil', icon: 'person-circle-outline', iconOn: 'person-circle' },
 ];
@@ -92,7 +92,7 @@ function Main() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [stack, setStack] = useState<Route[]>(() => {
     const code = initialChallengeCode(); // web: se abrió desde un aviso push
-    return code ? [{ name: 'home' }, { name: 'challenge', code }] : [{ name: 'home' }];
+    return code ? [{ name: 'home' }, { name: 'challenge', code }] : [{ name: 'calendar' }];
   });
 
   // Android: al tocar una notificación se abre su reto
@@ -176,7 +176,7 @@ function Main() {
           if (invite) {
             setStack([{ name: 'home' }, { name: 'join', code: invite }]);
             setInvite(null);
-          } else setStack([{ name: 'home' }, { name: 'guide' }]);
+          } else setStack([{ name: 'calendar' }, { name: 'guide' }]);
         }}
       />
     );
@@ -203,7 +203,7 @@ function Main() {
             onLogout={async () => {
               await storage.clearToken();
               setProfile(null);
-              setStack([{ name: 'home' }]);
+              setStack([{ name: 'calendar' }]);
             }}
           />
         );
